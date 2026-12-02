@@ -5,4 +5,6 @@ Work in progress tycoon game inspired by [OpenTTD](https://www.openttd.org/)
 
 The basic rendering voxel engine is now done!
 
-![Early Screenshot](./readme_res/early_screenshot.png)
+![Mountain Island](./readme_res/mountain_island.png)
+![Snowy Island](./readme_res/snowy_island.png)
+![Many Islands](./readme_res/many_islands.png)
