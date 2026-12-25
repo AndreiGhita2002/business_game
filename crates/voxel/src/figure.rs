@@ -157,8 +157,8 @@ impl Figure {
         // Parents first again
         let mut order: Vec<usize> = Vec::new();
         while order.len() < self.parts.len() {
-            for i in 0..self.parts.len() {
-                let ready = self.parts[i].parent.is_none_or(|p| order.contains(&p));
+            for (i, p) in self.parts.iter().enumerate() {
+                let ready = p.parent.is_none_or(|p| order.contains(&p));
                 if ready && !order.contains(&i) {
                     order.push(i);
                 }

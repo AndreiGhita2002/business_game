@@ -1,3 +1,4 @@
+#[cfg(not(target_arch = "wasm32"))]
 use crate::Gpu;
 
 /// The format pictures are taken in.

@@ -10,6 +10,7 @@ mod noise;
 mod pipelines;
 mod renderer;
 mod targets;
+mod timing;
 mod vehicles;
 
 pub use camera::{Camera, Frustum};
@@ -22,8 +23,11 @@ pub use pipelines::heights_source;
 pub use renderer::{Frame, Highlight, Renderer, Stats};
 pub use vehicles::{number, vehicle_at, vehicles};
 
+use serde::{Deserialize, Serialize};
+
 /// The light, weather and quality settings a player can change.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Look {
     /// Degrees over the horizon
     pub sun_elevation: f32,
@@ -54,5 +58,15 @@ impl Default for Look {
             fog_density: 0.00028,
             resolution: 1.0,
         }
+    }
+}
+
+impl Look {
+    /// Puts the sun where it is at an hour of the day, from 0 to 24.
+    pub fn set_hour(&mut self, hour: f32) {
+        // Up at 6 in the east, highest at noon in the south, down at 18
+        let round = (hour - 6.0) / 24.0 * std::f32::consts::TAU;
+        self.sun_elevation = (round.sin() * 0.88).asin().to_degrees();
+        self.sun_azimuth = -(hour - 6.0) * 15.0;
     }
 }

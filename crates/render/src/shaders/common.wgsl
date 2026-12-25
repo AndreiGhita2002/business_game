@@ -22,7 +22,7 @@ struct Globals {
 const PI: f32 = 3.14159265;
 
 fn hash3(p: vec3<i32>) -> f32 {
-    var h = u32(p.x) * 0x8da6b343u ^ u32(p.y) * 0xd8163841u ^ u32(p.z) * 0xcb1ab31fu;
+    var h = (u32(p.x) * 0x8da6b343u) ^ (u32(p.y) * 0xd8163841u) ^ (u32(p.z) * 0xcb1ab31fu);
     h = (h ^ (h >> 15u)) * 0x2c1b3c6du;
     h = (h ^ (h >> 12u)) * 0x297a2d39u;
     return f32((h ^ (h >> 15u)) & 0xffffu) / 65535.0;
@@ -46,7 +46,7 @@ fn sun_disc(direction: vec3<f32>) -> vec3<f32> {
 
 fn fogged(colour: vec3<f32>, direction: vec3<f32>, distance: f32) -> vec3<f32> {
     let through = exp(-max(distance - g.fog.x, 0.0) * g.fog.y);
-    let haze = sky(normalize(vec3<f32>(direction.xy, max(direction.z, 0.02))));
+    let haze = sky(normalize(vec3<f32>(direction.xy, max(direction.z, 0.0))));
     return mix(haze, colour, through);
 }
 

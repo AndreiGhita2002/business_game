@@ -1,7 +1,13 @@
 //! The game's window, native and in the browser.
 
+mod editor;
 mod game;
+mod panels;
+mod prefs;
+mod rig;
 mod shell;
+mod storage;
+mod theme;
 
 fn main() {
     #[cfg(not(target_arch = "wasm32"))]

@@ -99,15 +99,15 @@ impl ApplicationHandler<Wake> for Shell {
         if self.window.is_some() {
             return;
         }
-        #[allow(unused_mut)]
-        let mut attributes = Window::default_attributes()
+        #[cfg(not(target_arch = "wasm32"))]
+        let attributes = Window::default_attributes()
             .with_title("Business Game")
             .with_inner_size(winit::dpi::LogicalSize::new(1600.0, 900.0));
         #[cfg(target_arch = "wasm32")]
-        {
+        let attributes = {
             use winit::platform::web::WindowAttributesExtWebSys;
-            attributes = Window::default_attributes().with_canvas(Some(canvas()));
-        }
+            Window::default_attributes().with_canvas(Some(canvas()))
+        };
         let window = Arc::new(event_loop.create_window(attributes).expect("a window"));
         self.window = Some(window.clone());
 
@@ -211,7 +211,7 @@ impl Running {
 
         let input = self.egui.take_egui_input(&ready.window);
         let context = self.egui.egui_ctx().clone();
-        let output = context.run_ui(input, |ui| self.game.ui(ui));
+        let output = context.run_ui(input, |ui| self.game.ui(&ready.gpu, ui, size));
         self.egui.handle_platform_output(&ready.window, output.platform_output);
         let paint_jobs = context.tessellate(output.shapes, output.pixels_per_point);
 

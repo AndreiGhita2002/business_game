@@ -62,9 +62,11 @@ fn sunlight(p: vec3<f32>, n: vec3<f32>, size: f32) -> f32 {
     if g.sun.w <= 0.0 { return 0.0; }
     let objects = object_shade(p, n);
     if objects <= 0.0 { return 0.0; }
-    // Where voxels are hardly bigger than pixels, the shadows of single steps
-    // would only be specks, so the ray starts above them
-    let lift = 1.6 * smoothstep(0.12, 0.6, size) + max(size - 0.6, 0.0) * 1.5;
+    // Every slope is a staircase, and if each step cast its shadow on the next
+    // a hillside would be all specks. The ray starts over the next step, and
+    // higher still where voxels are smaller than pixels. The darkening baked
+    // into the mesh marks the steps instead.
+    let lift = 1.25 + max(size - 0.3, 0.0) * 1.8;
     return objects * ground_shade(p + n * 0.06 + vec3<f32>(0.0, 0.0, lift), 96) * cloud_shade(p) * g.sun.w;
 }
 
@@ -75,7 +77,7 @@ fn ambient(n: vec3<f32>) -> vec3<f32> {
     return mix(below, above, n.z * 0.5 + 0.5);
 }
 
-fn lit(m: Material, albedo: vec3<f32>, p: vec3<f32>, face: vec3<f32>, n: vec3<f32>, open: f32, size: f32) -> vec3<f32> {
+fn lit(m: Material, albedo: vec3<f32>, p: vec3<f32>, face: vec3<f32>, n: vec3<f32>, open: f32, size: f32, slope: f32) -> vec3<f32> {
     let v = normalize(g.camera.xyz - p);
     let l = g.sun.xyz;
     let f0 = mix(vec3<f32>(m.reflectance), albedo, m.metal);
@@ -91,7 +93,10 @@ fn lit(m: Material, albedo: vec3<f32>, p: vec3<f32>, face: vec3<f32>, n: vec3<f3
     let mirrored = reflect(-v, n);
     c += mix(ambient(mirrored), sky(mirrored), smoothness) * fresnel * open;
 
-    let n_l = min(max(dot(n, l), 0.0), max(dot(face, l) * 6.0, 0.0));
+    // A face turned from the sun gets none, except that the side of a step on a
+    // sunny slope is lit as the slope is, or every step would be a dark dot
+    let faces_sun = clamp(dot(face, l) * 6.0, 0.0, 1.0);
+    let n_l = max(dot(n, l), 0.0) * mix(faces_sun, 1.0, slope);
     if n_l > 0.0 {
         let sun = sunlight(p, face, size) * n_l * mix(1.0, open, 0.35);
         if sun > 0.0 {

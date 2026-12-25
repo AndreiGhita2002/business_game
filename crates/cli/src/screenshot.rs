@@ -123,15 +123,17 @@ pub fn run(args: &Args) -> Result<(), String> {
         mesh_budget: f32::INFINITY,
     };
     let size = [args.width, args.height];
-    let mut draw = |frame: &Frame| capture(&gpu, size, |view| renderer.draw(&gpu, terrain, view, size, frame));
     let start = Instant::now();
-    let rgb = draw(&frame);
+    let rgb = capture(&gpu, size, |view| renderer.draw(&gpu, terrain, view, size, &frame));
     eprintln!("set up in {setup:.0?}, first frame in {:.0?}", start.elapsed());
     if args.bench > 0 {
+        // One picture taken, so that all of them have to be finished
         let start = Instant::now();
-        (0..args.bench).for_each(|_| drop(draw(&frame)));
-        // Reading the picture back is in there too, so this is an upper bound
+        capture(&gpu, size, |view| (0..args.bench).for_each(|_| renderer.draw(&gpu, terrain, view, size, &frame)));
         eprintln!("{:.2} ms a frame", start.elapsed().as_secs_f64() * 1000.0 / args.bench as f64);
+        for (pass, ms) in renderer.pass_times() {
+            eprintln!("  {pass:<10} {ms:.2} ms");
+        }
     }
     eprintln!("{:?}", renderer.stats);
     crate::map::write_png(&args.out, size[0], size[1], &rgb)

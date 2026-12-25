@@ -32,6 +32,8 @@ impl Gpu {
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("game"),
                 required_limits: wgpu::Limits::default(),
+                // Only for measuring. The game is the same without it.
+                required_features: adapter.features() & wgpu::Features::TIMESTAMP_QUERY,
                 ..Default::default()
             })
             .await

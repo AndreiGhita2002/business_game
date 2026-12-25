@@ -9,6 +9,7 @@ use crate::globals::{CASCADES, Globals, SHADOW_SIZE, cascades, daylight, sun_dir
 use crate::ground::Ground;
 use crate::pipelines::{Pipelines, bind};
 use crate::targets::{DEPTH, Targets};
+use crate::timing::Timing;
 use crate::{Camera, Frustum, Gpu, Look, ModelId, ModelStore, Placed};
 
 /// Cells of the world with a colour over them.
@@ -98,6 +99,7 @@ pub struct Renderer {
     repeating: wgpu::Sampler,
     comparing: wgpu::Sampler,
     groups: Option<Groups>,
+    timing: Option<Timing>,
     pub stats: Stats,
 }
 
@@ -209,6 +211,7 @@ impl Renderer {
             repeating: sampler(wgpu::AddressMode::Repeat, None),
             comparing: sampler(clamp, Some(wgpu::CompareFunction::LessEqual)),
             groups: None,
+            timing: Timing::new(gpu),
             stats: Stats::default(),
             pipelines,
             models,
@@ -348,10 +351,13 @@ impl Renderer {
             }
         };
 
+        let mut watch = self.timing.as_mut().map(|t| t.frame());
+        let mut timed = |name| watch.as_mut().and_then(|w| w.pass(name));
         for (i, layer) in self.shadow_layers.iter().enumerate() {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("shadows"),
                 depth_stencil_attachment: Some(depth_attachment(layer, 1.0)),
+                timestamp_writes: timed("shadows"),
                 ..Default::default()
             });
             pass.set_pipeline(&p.cast_shadow);
@@ -372,6 +378,7 @@ impl Renderer {
                     },
                 })],
                 depth_stencil_attachment: Some(depth_attachment(&t.depth, 0.0)),
+                timestamp_writes: timed("solid"),
                 ..Default::default()
             });
             pass.set_bind_group(0, &groups.world, &[]);
@@ -398,6 +405,7 @@ impl Renderer {
                     resolve_target: None,
                     ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
                 })],
+                timestamp_writes: timed(label),
                 ..Default::default()
             });
             pass.set_pipeline(pipeline);
@@ -417,7 +425,19 @@ impl Renderer {
         }
         whole("develop", &t.developed, false, &p.develop, &[&groups.develop]);
         whole("soften", output, false, &p.soften, &[&groups.soften]);
+        if let Some(t) = &mut self.timing {
+            t.resolve(&mut encoder);
+        }
         gpu.queue.submit([encoder.finish()]);
+        if let Some(t) = &mut self.timing {
+            t.collect();
+        }
+    }
+
+    /// Milliseconds the GPU spent on each kind of pass, a few frames ago.
+    /// Empty where the GPU does not say.
+    pub fn pass_times(&self) -> Vec<(&'static str, f32)> {
+        self.timing.as_ref().map(|t| t.milliseconds()).unwrap_or_default()
     }
 
     /// Sorts what `frustum` sees by model and appends it to `placed`.

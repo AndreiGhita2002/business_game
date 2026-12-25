@@ -134,19 +134,24 @@ pub fn centred_cell(terrain: &Terrain, spec: &IslandSpec) -> Option<CellPos> {
     (f.width <= w && f.height <= h).then(|| CellPos { x: (w - f.width) / 2, y: (h - f.height) / 2 })
 }
 
-/// Grows an island with the corner of its footprint at `at`, and says which
-/// cells it covered. `None`, having changed nothing, where it hangs off the
-/// world or over land, or where the water leaves no room for it.
-pub fn place_island(terrain: &mut Terrain, at: CellPos, spec: &IslandSpec, water: u16) -> Option<Vec<CellPos>> {
+/// The cells an island would cover with the corner of its footprint at `at`.
+/// `None` where it hangs off the world or over land, or where the water leaves
+/// no room for it.
+pub fn island_cells(terrain: &Terrain, at: CellPos, spec: &IslandSpec, water: u16) -> Option<Vec<CellPos>> {
     let footprint = island_footprint(spec.shape, spec.rotation);
     let (w, h) = terrain.cells();
     if !(0..w).contains(&at.x) || !(0..h).contains(&at.y) || !(SEA_FLOOR + 2..=MAX_HEIGHT / 2).contains(&water) {
         return None;
     }
     let cells: Vec<CellPos> = footprint.cells.iter().map(|c| CellPos { x: at.x + c.x, y: at.y + c.y }).collect();
-    if !cells.iter().all(|c| terrain.is_ocean(*c)) {
-        return None;
-    }
+    cells.iter().all(|c| terrain.is_ocean(*c)).then_some(cells)
+}
+
+/// Grows an island there, if [`island_cells`] says it fits, and says which
+/// cells it covered.
+pub fn place_island(terrain: &mut Terrain, at: CellPos, spec: &IslandSpec, water: u16) -> Option<Vec<CellPos>> {
+    let cells = island_cells(terrain, at, spec, water)?;
+    let footprint = island_footprint(spec.shape, spec.rotation);
     let grown = Growing::grow(spec, &footprint, water as i32);
     for (local, world) in footprint.cells.iter().zip(&cells) {
         terrain.put_cell(*world, grown.cell(*local));
