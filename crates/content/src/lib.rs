@@ -93,7 +93,11 @@ impl Materials {
                 return Err(wrong("the name is taken"));
             }
             let within = |v: f32, high: f32| (0.0..=high).contains(&v);
-            if !within(m.vary, 1.0) || !within(m.roughness, 1.0) || !within(m.reflectance, 1.0) || !within(m.glow, 100.0) {
+            if !within(m.vary, 1.0)
+                || !within(m.roughness, 1.0)
+                || !within(m.reflectance, 1.0)
+                || !within(m.glow, 100.0)
+            {
                 return Err(wrong("vary, roughness and reflectance go from 0 to 1, and glow from 0 to 100"));
             }
             let colour = colour(&m.colour).ok_or_else(|| wrong("the colour is not six hex digits"))?;
@@ -110,6 +114,12 @@ impl Materials {
     /// For names the code itself depends on.
     pub fn need(&self, name: &str) -> MaterialId {
         self.find(name).unwrap_or_else(|| panic!("{MATERIALS_FILE}: there has to be a \"{name}\""))
+    }
+
+    /// Whether everything made with the old list still means the same with this
+    /// one: models hold numbers, so names may only be added at the end.
+    pub fn follows(&self, old: &Materials) -> bool {
+        self.0.len() >= old.0.len() && self.0.iter().zip(&old.0).all(|(a, b)| a.name == b.name)
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (MaterialId, &Material)> {
@@ -149,5 +159,27 @@ mod tests {
         assert!(one("colour: \"123456\", roughness: 1.0, shiny: 3").contains("shiny"));
         let twice = "(name: \"x\", colour: \"123456\", roughness: 1.0)";
         assert!(why(&format!("[{twice}, {twice}]")).contains("taken"));
+    }
+
+    #[test]
+    fn a_list_may_only_grow_at_its_end_while_playing() {
+        let list = |names: &[&str]| {
+            let one = |n: &&str| format!("(name: \"{n}\", colour: \"123456\", roughness: 1.0)");
+            Materials::read(&format!("[{}]", names.iter().map(one).collect::<Vec<_>>().join(", "))).unwrap()
+        };
+        let old = list(&["a", "b"]);
+        assert!(list(&["a", "b"]).follows(&old) && list(&["a", "b", "c"]).follows(&old));
+        assert!(!list(&["a"]).follows(&old) && !list(&["b", "a"]).follows(&old));
+    }
+
+    #[test]
+    fn a_damaged_file_never_panics() {
+        // Every byte of it in turn, made into something else that RON uses
+        for (i, with) in (0..MATERIALS.len()).step_by(3).zip(b"(\"]-9e:,\\ ".iter().cycle()) {
+            let mut bytes = MATERIALS.as_bytes().to_vec();
+            bytes[i] = *with;
+            let _ = Materials::read(&String::from_utf8_lossy(&bytes));
+            let _ = Materials::read(&String::from_utf8_lossy(&bytes[..i]));
+        }
     }
 }

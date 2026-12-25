@@ -224,6 +224,10 @@ impl Game {
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(read) = self.watched.materials() {
             match read {
+                Ok(m) if !m.follows(&self.materials) => {
+                    let why = "materials were removed or moved about: start the game again to see that";
+                    self.panels.tell(why, theme::BAD);
+                }
                 Ok(m) => {
                     self.renderer.set_materials(gpu, &m);
                     self.materials = m;

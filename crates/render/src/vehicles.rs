@@ -43,7 +43,9 @@ fn stances(sim: &Simulation, fraction: f32) -> impl Iterator<Item = (VehicleId, 
 
 /// Every vehicle, as models to draw.
 pub fn vehicles(sim: &Simulation, models: &ModelStore, fraction: f32) -> Vec<(ModelId, Placed)> {
-    stances(sim, fraction).flat_map(|(_, v, at, turn, rolled)| models.place_figure(&v.model, at, turn, rolled)).collect()
+    stances(sim, fraction)
+        .flat_map(|(_, v, at, turn, rolled)| models.place_figure(&v.model, at, turn, rolled))
+        .collect()
 }
 
 /// The first vehicle along a ray, and how far that is.
@@ -100,5 +102,22 @@ mod tests {
         assert!((facing(100, false) - Vec3::new(1.0, 1.0, 0.0).normalize()).length() < 1e-4);
         assert!((facing(125, false) - Vec3::Y).length() < 1e-4);
         assert!((stance(&route, Fixed::int(50), false).1 * Vec3::Z - Vec3::Z).length() < 1e-4);
+    }
+
+    #[test]
+    fn between_two_ticks_a_car_is_drawn_on_its_way_to_the_next() {
+        use sim::{Command, StampedCommand, WorldSettings};
+        let mut sim = Simulation::new(&WorldSettings::ocean(1));
+        let points = [(100, 100), (300, 100), (300, 200), (100, 200)].map(|(x, y)| Point::int(x, y, 60)).to_vec();
+        sim.step(&[StampedCommand { tick: 0, player: 0, sequence: 0, command: Command::AddRoute { points } }]);
+        let route = sim.routes().iter().next().unwrap().0;
+        let spawn =
+            Command::SpawnVehicle { route, distance: Fixed::int(40), speed: Fixed::int(2), model: "car.red".into() };
+        sim.step(&[StampedCommand { tick: 1, player: 0, sequence: 1, command: spawn }]);
+        let x = |sim: &Simulation, fraction| stances(sim, fraction).next().unwrap().2.x;
+        let (now, half, almost) = (x(&sim, 0.0), x(&sim, 0.5), x(&sim, 1.0));
+        assert!((half - now - 1.0).abs() < 1e-3);
+        sim.step(&[]);
+        assert!((x(&sim, 0.0) - almost).abs() < 1e-3, "no jump when the tick comes");
     }
 }
