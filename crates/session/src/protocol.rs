@@ -9,18 +9,35 @@ pub const RULES_HASH_INPUT: (&str, u32) = (env!("CARGO_PKG_VERSION"), SAVE_VERSI
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Message {
     /// To the server, first of all. Refused unless the rules match.
-    Hello { rules: u64, name: String },
+    Hello {
+        rules: u64,
+        name: String,
+    },
     /// Back: who you are, the game as it stands, and that the next turn is for
     /// the tick it is at.
-    Welcome { player: PlayerId, game: Vec<u8> },
-    Refused { reason: String },
+    Welcome {
+        player: PlayerId,
+        game: Vec<u8>,
+    },
+    Refused {
+        reason: String,
+    },
     /// To the server, which decides when it runs. There is no player in it:
     /// the server knows whose connection it came over.
-    Do { sequence: u32, command: Command },
+    Do {
+        sequence: u32,
+        command: Command,
+    },
     /// To everyone: all that happens on one tick.
-    Turn { tick: u64, commands: Vec<StampedCommand> },
+    Turn {
+        tick: u64,
+        commands: Vec<StampedCommand>,
+    },
     /// To everyone, now and then: what the server's world came to after `tick`.
-    Check { tick: u64, sums: Checksums },
+    Check {
+        tick: u64,
+        sums: Checksums,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

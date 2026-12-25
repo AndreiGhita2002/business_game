@@ -79,11 +79,7 @@ impl Route {
         let (into, length) = (d - self.along[segment], self.along[segment + 1] - self.along[segment]);
         let dir = ((b.x - a.x).0.signum(), (b.y - a.y).0.signum());
         RoutePose {
-            position: Point {
-                x: a.x + into * dir.0,
-                y: a.y + into * dir.1,
-                z: a.z + mul_div(b.z - a.z, into, length),
-            },
+            position: Point { x: a.x + into * dir.0, y: a.y + into * dir.1, z: a.z + mul_div(b.z - a.z, into, length) },
             dir: (dir.0 as i8, dir.1 as i8),
             segment: segment as u32,
         }

@@ -8,11 +8,19 @@ use std::rc::Rc;
 pub enum Reply {
     /// The names there are, in order
     Listed(Vec<String>),
-    Loaded { name: String, bytes: Vec<u8> },
-    Saved { name: String },
+    Loaded {
+        name: String,
+        bytes: Vec<u8>,
+    },
+    Saved {
+        name: String,
+    },
     /// A file the player picked from their computer
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
-    Picked { name: String, bytes: Vec<u8> },
+    Picked {
+        name: String,
+        bytes: Vec<u8>,
+    },
     /// A sentence for the player
     Failed(String),
 }
@@ -84,7 +92,9 @@ mod native {
             for kind in ["saves", "models"] {
                 let files = fs::read_dir(folder().join(kind)).into_iter().flatten().flatten();
                 let files = files.filter_map(|f| f.file_name().into_string().ok());
-                names.extend(files.filter(|f| !f.ends_with(".part") && !f.starts_with('.')).map(|f| format!("{kind}/{f}")));
+                names.extend(
+                    files.filter(|f| !f.ends_with(".part") && !f.starts_with('.')).map(|f| format!("{kind}/{f}")),
+                );
             }
             names.sort();
             self.reply(Reply::Listed(names));

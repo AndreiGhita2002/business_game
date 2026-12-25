@@ -174,11 +174,16 @@ impl VoxelModel {
                     });
                     *face = Some((m.0, shades));
                 }
-                merge(&mut faces, w, |(_, s)| even(s), |(m, shades), at, size| {
-                    let mut p = place(at[0], at[1], 0);
-                    p[axis] += side.positive() as i32;
-                    mesh.quad(side, p.map(|v| v * scale), size.map(|v| v * scale), m, shades);
-                });
+                merge(
+                    &mut faces,
+                    w,
+                    |(_, s)| even(s),
+                    |(m, shades), at, size| {
+                        let mut p = place(at[0], at[1], 0);
+                        p[axis] += side.positive() as i32;
+                        mesh.quad(side, p.map(|v| v * scale), size.map(|v| v * scale), m, shades);
+                    },
+                );
             }
         }
         mesh

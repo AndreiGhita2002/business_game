@@ -139,8 +139,13 @@ mod tests {
         let (mut hits, mut differ) = (0, 0);
         const RAYS: i32 = 3000;
         for _ in 0..RAYS {
-            let origin = Vec3::new(number(&mut rng, -50.0, 1070.0), number(&mut rng, -50.0, 1070.0), number(&mut rng, 5.0, 140.0));
-            let d = Vec3::new(number(&mut rng, -1.0, 1.0), number(&mut rng, -1.0, 1.0), number(&mut rng, -0.7, 0.7)).normalize();
+            let origin = Vec3::new(
+                number(&mut rng, -50.0, 1070.0),
+                number(&mut rng, -50.0, 1070.0),
+                number(&mut rng, 5.0, 140.0),
+            );
+            let d = Vec3::new(number(&mut rng, -1.0, 1.0), number(&mut rng, -1.0, 1.0), number(&mut rng, -0.7, 0.7))
+                .normalize();
             let hit = map.cast(origin, d, 300.0);
             hits += hit.is_some() as i32;
             // Tiny steps can jump over the very corner of a column

@@ -14,7 +14,13 @@ fn every_kind() -> Vec<IslandSpec> {
     for (i, elevation) in Elevation::ALL.into_iter().enumerate() {
         for (j, biome) in Biome::ALL.into_iter().enumerate() {
             let n = i * 3 + j;
-            all.push(IslandSpec { shape: IslandShape::ALL[n % 5], rotation: n as u8, elevation, biome, seed: n as u32 });
+            all.push(IslandSpec {
+                shape: IslandShape::ALL[n % 5],
+                rotation: n as u8,
+                elevation,
+                biome,
+                seed: n as u32,
+            });
         }
     }
     all
@@ -29,7 +35,12 @@ fn an_island_meets_the_ocean_at_the_sea_floor() {
         for (c, _) in t.land() {
             let (x, y) = (c.x * CELL_SIZE, c.y * CELL_SIZE);
             for i in 0..CELL_SIZE {
-                let sides = [((x + i, y), (0, -1)), ((x, y + i), (-1, 0)), ((x + i, y + 255), (0, 1)), ((x + 255, y + i), (1, 0))];
+                let sides = [
+                    ((x + i, y), (0, -1)),
+                    ((x, y + i), (-1, 0)),
+                    ((x + i, y + 255), (0, 1)),
+                    ((x + 255, y + i), (1, 0)),
+                ];
                 for ((px, py), (dx, dy)) in sides {
                     if t.is_ocean(CellPos { x: c.x + dx, y: c.y + dy }) {
                         assert_eq!(t.height(px, py), SEA_FLOOR, "{spec:?} at {px}, {py}");

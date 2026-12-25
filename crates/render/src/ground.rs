@@ -99,7 +99,8 @@ impl Ground {
         write(gpu, &self.material_texture, 0, [x0 as u32, y0 as u32], [CELL_SIZE as u32; 2], &ids);
         for y in (0..CELL_SIZE).step_by(CHUNK as usize) {
             for x in (0..CELL_SIZE).step_by(CHUNK as usize) {
-                let rows = || (y..y + CHUNK).flat_map(|r| &cell.heights()[(r * CELL_SIZE + x) as usize..][..CHUNK as usize]);
+                let rows =
+                    || (y..y + CHUNK).flat_map(|r| &cell.heights()[(r * CELL_SIZE + x) as usize..][..CHUNK as usize]);
                 let tallest = *rows().max().unwrap() as f32;
                 let corner = Vec3::new((x0 + x) as f32, (y0 + y) as f32, 0.0);
                 self.pieces.insert(
@@ -145,7 +146,9 @@ impl Ground {
                 let distance = eye.distance(eye.clamp(p.low, p.high));
                 let step = step_for(distance);
                 // Not back and forth on the line between two
-                let settled = p.step.is_some_and(|s| s == step || step_for(distance * 0.93) == s || step_for(distance * 1.07) == s);
+                let settled = p
+                    .step
+                    .is_some_and(|s| s == step || step_for(distance * 0.93) == s || step_for(distance * 1.07) == s);
                 let hidden = frustum.is_some_and(|f| !f.sees(p.low, p.high));
                 (!settled).then_some((hidden, distance, *at, step))
             })
@@ -185,7 +188,9 @@ impl Ground {
         let around = Vec3::new(12.0, 12.0, 0.0);
         self.pieces
             .values()
-            .filter(move |p| eye.distance(eye.clamp(p.low, p.high)) < reach && frustum.sees(p.low - around, p.high + around))
+            .filter(move |p| {
+                eye.distance(eye.clamp(p.low, p.high)) < reach && frustum.sees(p.low - around, p.high + around)
+            })
             .flat_map(|p| &p.plants)
     }
 }

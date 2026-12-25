@@ -143,7 +143,13 @@ impl ModelStore {
 
     /// Every part of a named figure standing at `at`, its wheels turned
     /// `rolled` radians.
-    pub fn place_figure(&self, name: &str, at: Vec3, turn: Quat, rolled: f32) -> impl Iterator<Item = (ModelId, Placed)> {
+    pub fn place_figure(
+        &self,
+        name: &str,
+        at: Vec3,
+        turn: Quat,
+        rolled: f32,
+    ) -> impl Iterator<Item = (ModelId, Placed)> {
         let shown = self.shown(name);
         let poses = shown.figure.poses(rolled).into_iter();
         poses.zip(&shown.models).map(move |((p, t), id)| (*id, self.place(*id, at + turn * p, turn * t, 0.0)))

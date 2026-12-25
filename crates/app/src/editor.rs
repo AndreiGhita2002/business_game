@@ -291,7 +291,8 @@ impl Editor {
             ui.end_row();
         });
         // Hanging it elsewhere above may have moved it in the list
-        if let Some(own) = self.figure.parts().get(self.part).filter(|p| p.model == part.model && p.parent() == part.parent())
+        if let Some(own) =
+            self.figure.parts().get(self.part).filter(|p| p.model == part.model && p.parent() == part.parent())
             && *own != part
         {
             self.note();

@@ -54,7 +54,12 @@ impl Timing {
         }
         let buffer = |usage| {
             let size = MOST as u64 * 8;
-            gpu.device.create_buffer(&wgpu::BufferDescriptor { label: Some("times"), size, usage, mapped_at_creation: false })
+            gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("times"),
+                size,
+                usage,
+                mapped_at_creation: false,
+            })
         };
         Some(Timing {
             queries: gpu.device.create_query_set(&wgpu::QuerySetDescriptor {

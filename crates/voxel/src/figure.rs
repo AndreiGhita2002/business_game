@@ -419,7 +419,9 @@ mod tests {
         assert!(why(&format!("{base}, layers: [[\"ab\"]]")).contains("'b'"));
         assert!(why(&format!("{base}, layers: []")).contains("256"));
         assert!(why(&format!("{base}, parent: Some(0), layers: [[\"a\"]]")).contains("no such part"));
-        assert!(why("name: \"x\", pivot: (0, 0, 0), materials: {'a': \"Cheese\"}, layers: [[\"a\"]]").contains("Cheese"));
+        assert!(
+            why("name: \"x\", pivot: (0, 0, 0), materials: {'a': \"Cheese\"}, layers: [[\"a\"]]").contains("Cheese")
+        );
         assert!(Figure::read("(parts: [])", &materials).is_err());
     }
 

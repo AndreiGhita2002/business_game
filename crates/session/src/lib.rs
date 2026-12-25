@@ -13,9 +13,9 @@ mod scripts;
 
 pub use known::{known_game, known_game_total};
 pub use link::{Link, Local, Turn};
-pub use scripts::{Script, Settler, Traffic, loop_over_land};
-pub use protocol::{Message, ProtocolError, RULES_HASH_INPUT, read_message, write_message};
 pub use lockstep::{Lockstep, Server};
+pub use protocol::{Message, ProtocolError, RULES_HASH_INPUT, read_message, write_message};
+pub use scripts::{Script, Settler, Traffic, loop_over_land};
 
 use std::collections::VecDeque;
 

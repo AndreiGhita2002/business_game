@@ -48,9 +48,14 @@ pub fn terrain_chunk(terrain: &Terrain, x0: i32, y0: i32, step: i32) -> Mesh {
         });
         *top = Some((h, id(m), shades));
     }
-    merge(&mut tops, n, |(_, _, s): &(i32, u8, [u8; 4])| even(s), |(h, m, shades), at, size| {
-        mesh.quad(Side::ZPos, [at[0] * step, at[1] * step, h], size.map(|v| v * step), m, shades);
-    });
+    merge(
+        &mut tops,
+        n,
+        |(_, _, s): &(i32, u8, [u8; 4])| even(s),
+        |(h, m, shades), at, size| {
+            mesh.quad(Side::ZPos, [at[0] * step, at[1] * step, h], size.map(|v| v * step), m, shades);
+        },
+    );
 
     for (side, di, dj) in [(Side::XPos, 1, 0), (Side::XNeg, -1, 0), (Side::YPos, 0, 1), (Side::YNeg, 0, -1)] {
         for line in 0..n as i32 {

@@ -11,7 +11,8 @@ fn no_floating_point_and_no_usize_in_what_is_saved() {
             let words = || code.split(|c: char| !c.is_alphanumeric() && c != '_');
             assert!(!words().any(|w| w == "f32" || w == "f64"), "{}:{}: {line}", path.display(), n + 1);
             // A public field that wide would be 32 bits in the browser
-            let field = code.trim_start().starts_with("pub ") && code.trim_end().ends_with("usize,") && !code.contains('(');
+            let field =
+                code.trim_start().starts_with("pub ") && code.trim_end().ends_with("usize,") && !code.contains('(');
             assert!(!field, "{}:{}: {line}", path.display(), n + 1);
         }
     }

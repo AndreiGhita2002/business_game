@@ -154,8 +154,12 @@ pub fn sweep(args: &SweepArgs) -> Result<(), String> {
     let ticks = seeds.len() as u64 * seconds * TICKS_PER_SECOND as u64;
     eprintln!("{} games in {took:.1} s on {jobs} threads, {:.0} ticks a second", seeds.len(), ticks as f64 / took);
     eprintln!("{:<12} {:>12} {:>12} {:>12}", "at the end", "lowest", "mean", "highest");
-    let last: Vec<&Vec<f64>> =
-        rows.iter().enumerate().filter(|(i, r)| rows.get(i + 1).is_none_or(|n| n.0 != r.0)).map(|(_, r)| &r.1).collect();
+    let last: Vec<&Vec<f64>> = rows
+        .iter()
+        .enumerate()
+        .filter(|(i, r)| rows.get(i + 1).is_none_or(|n| n.0 != r.0))
+        .map(|(_, r)| &r.1)
+        .collect();
     for (i, name) in METRICS.iter().enumerate().skip(1) {
         let of = || last.iter().map(|r| r[i]);
         let mean = of().sum::<f64>() / last.len().max(1) as f64;

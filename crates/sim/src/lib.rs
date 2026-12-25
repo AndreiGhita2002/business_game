@@ -44,7 +44,7 @@ pub use save::{SAVE_VERSION, SaveError, load, save};
 pub use simulation::{Checksums, Simulation, World, WorldSettings};
 pub use terrain::{
     CELL_COLUMNS, CELL_SIZE, Cell, CellPos, DEFAULT_WATER_LEVEL, DEFAULT_WORLD_CELLS, MAX_HEIGHT, MAX_WORLD_CELLS,
-    Material, SEA_FLOOR, Terrain, TILE_SIZE,
+    Material, SEA_FLOOR, TILE_SIZE, Terrain,
 };
 pub use vehicles::{MAX_MODEL_NAME, Vehicle, VehicleId, Vehicles};
 pub use wind::{Wind, WindField, wind_at};

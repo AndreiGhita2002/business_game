@@ -65,7 +65,12 @@ fn the_shader_hits_what_the_processor_hits() {
         usage: wgpu::BufferUsages::STORAGE,
     });
     let make = |usage| {
-        d.create_buffer(&wgpu::BufferDescriptor { label: None, size: RAYS as u64 * 16, usage, mapped_at_creation: false })
+        d.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: RAYS as u64 * 16,
+            usage,
+            mapped_at_creation: false,
+        })
     };
     let output = make(wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC);
     let back = make(wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST);
@@ -82,8 +87,7 @@ fn the_shader_hits_what_the_processor_hits() {
         cache: None,
     });
     let view = texture.create_view(&Default::default());
-    let resources =
-        [wgpu::BindingResource::TextureView(&view), input.as_entire_binding(), output.as_entire_binding()];
+    let resources = [wgpu::BindingResource::TextureView(&view), input.as_entire_binding(), output.as_entire_binding()];
     let entries: Vec<_> = resources
         .into_iter()
         .enumerate()

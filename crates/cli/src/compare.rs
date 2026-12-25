@@ -41,14 +41,15 @@ fn differences(a: &Simulation, b: &Simulation) -> Vec<String> {
     let (w, h) = a.terrain().cells();
     let cells = (0..h).flat_map(|y| (0..w).map(move |x| CellPos { x, y }));
     let hash = |s: &Simulation, c| s.terrain().cell(c).map(Cell::hash);
-    let changed = cells.filter(|c| hash(a, *c) != hash(b, *c)).map(|c| match (a.terrain().cell(c), b.terrain().cell(c)) {
-        (Some(p), Some(q)) => {
-            let columns = p.heights().iter().zip(q.heights()).filter(|(x, y)| x != y).count();
-            format!("cell {}, {}: {columns} heights differ", c.x, c.y)
-        }
-        (Some(_), None) => format!("cell {}, {}: only land in the first", c.x, c.y),
-        _ => format!("cell {}, {}: only land in the second", c.x, c.y),
-    });
+    let changed =
+        cells.filter(|c| hash(a, *c) != hash(b, *c)).map(|c| match (a.terrain().cell(c), b.terrain().cell(c)) {
+            (Some(p), Some(q)) => {
+                let columns = p.heights().iter().zip(q.heights()).filter(|(x, y)| x != y).count();
+                format!("cell {}, {}: {columns} heights differ", c.x, c.y)
+            }
+            (Some(_), None) => format!("cell {}, {}: only land in the first", c.x, c.y),
+            _ => format!("cell {}, {}: only land in the second", c.x, c.y),
+        });
     out.extend(changed.take(MOST));
 
     fn pool<T: PartialEq + std::fmt::Debug>(name: &str, a: &Pool<T>, b: &Pool<T>, out: &mut Vec<String>) {

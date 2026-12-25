@@ -33,7 +33,9 @@ pub struct Pipelines {
     pub soften: wgpu::RenderPipeline,
 }
 
-use wgpu::{BindingType as B, SamplerBindingType, ShaderStages as S, TextureSampleType as T, TextureViewDimension as D};
+use wgpu::{
+    BindingType as B, SamplerBindingType, ShaderStages as S, TextureSampleType as T, TextureViewDimension as D,
+};
 
 fn layout(device: &wgpu::Device, label: &str, entries: &[(S, B)]) -> wgpu::BindGroupLayout {
     let entries: Vec<_> = entries
@@ -89,9 +91,9 @@ fn pipeline(device: &wgpu::Device, s: Shape) -> wgpu::RenderPipeline {
         bind_group_layouts: &groups,
         immediate_size: 0,
     });
-    let targets = s.fragment.map(|(_, format, blend)| {
-        [Some(wgpu::ColorTargetState { format, blend, write_mask: wgpu::ColorWrites::ALL })]
-    });
+    let targets = s
+        .fragment
+        .map(|(_, format, blend)| [Some(wgpu::ColorTargetState { format, blend, write_mask: wgpu::ColorWrites::ALL })]);
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(s.label),
         layout: Some(&layout),
@@ -254,9 +256,20 @@ impl Pipelines {
             ),
             models: pipeline(
                 device,
-                Shape { groups: &world_only, ..solid_shape("models", "model_vertex", "model_fragment", &model_buffers) },
+                Shape {
+                    groups: &world_only,
+                    ..solid_shape("models", "model_vertex", "model_fragment", &model_buffers)
+                },
             ),
-            clouds: screen("clouds", &cloud_module, &[&world, &cloud][..], "cloud_vertex", "cloud_fragment", SCENE, None),
+            clouds: screen(
+                "clouds",
+                &cloud_module,
+                &[&world, &cloud][..],
+                "cloud_vertex",
+                "cloud_fragment",
+                SCENE,
+                None,
+            ),
             draw_air: screen("air", &air_module, &[&world, &air][..], "air_vertex", "air_fragment", SCENE, None),
             bright: last("bright", "bright_fragment", SCENE, None),
             smaller: last("smaller", "smaller_fragment", SCENE, None),

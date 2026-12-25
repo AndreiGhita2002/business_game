@@ -177,9 +177,7 @@ fn relief_of(elevation: Elevation) -> Relief {
     match elevation {
         Elevation::Flat => Relief { lift: 5, hills: 9, mountains: 0, span: 130, valleys: 5, steepest: 200 },
         Elevation::Hilly => Relief { lift: 9, hills: 58, mountains: 0, span: 150, valleys: 16, steepest: 330 },
-        Elevation::Mountainous => {
-            Relief { lift: 12, hills: 50, mountains: 135, span: 210, valleys: 30, steepest: 560 }
-        }
+        Elevation::Mountainous => Relief { lift: 12, hills: 50, mountains: 135, span: 210, valleys: 30, steepest: 560 },
     }
 }
 
@@ -259,8 +257,14 @@ impl Growing {
         slump(&mut land, &grid, relief.steepest, floor);
 
         let tops: Vec<i32> = land.iter().map(|h| (h / UNIT).clamp(SEA_FLOOR as i32, MAX_HEIGHT as i32)).collect();
-        let mut grown =
-            Growing { width, height, biome: spec.biome, materials: vec![Material::SeaBed; grid.len()], tops, plants: vec![] };
+        let mut grown = Growing {
+            width,
+            height,
+            biome: spec.biome,
+            materials: vec![Material::SeaBed; grid.len()],
+            tops,
+            plants: vec![],
+        };
         grown.cover(&land, &grid, &noise, water);
         grown.plant(&land, &grid, &noise, water, spec.seed);
         grown
@@ -343,7 +347,8 @@ impl Growing {
                 let (fx, fy) = (Fixed::int(x as i64), Fixed::int(y as i64));
                 let damp = damp(noise, fx, fy);
                 // Woods and clearings
-                let woods = (noise.octaves(fx / 70 + Fixed::int(120), fy / 70 + Fixed::int(60), 3) * 200).floor() as i32;
+                let woods =
+                    (noise.octaves(fx / 70 + Fixed::int(120), fy / 70 + Fixed::int(60), 3) * 200).floor() as i32;
                 use Material as M;
                 use PlantSpecies as P;
                 let (chance, species) = match (self.biome, self.materials[i]) {
@@ -361,10 +366,19 @@ impl Growing {
                     }
                     (Biome::Grassland, M::Rock | M::Dirt) => (4, P::Boulder),
                     (Biome::Desert, M::DryGrass) => (40, if pick < 45 { P::Palm } else { P::DryShrub }),
-                    (Biome::Desert, _) => {
-                        (5 + woods / 12, if pick < 45 { P::Cactus } else if pick < 85 { P::DryShrub } else { P::Boulder })
+                    (Biome::Desert, _) => (
+                        5 + woods / 12,
+                        if pick < 45 {
+                            P::Cactus
+                        } else if pick < 85 {
+                            P::DryShrub
+                        } else {
+                            P::Boulder
+                        },
+                    ),
+                    (Biome::Snowy, M::Snow | M::DryGrass) => {
+                        (10 + woods, if pick < 92 { P::SnowyPine } else { P::Boulder })
                     }
-                    (Biome::Snowy, M::Snow | M::DryGrass) => (10 + woods, if pick < 92 { P::SnowyPine } else { P::Boulder }),
                     _ => (0, P::Boulder),
                 };
                 if luck < chance.min(78) {
@@ -441,7 +455,13 @@ fn edge_distance(footprint: &Footprint, grid: &Grid) -> Vec<i32> {
         .map(|(x, y, _)| {
             let land = inside[(y / CELL_SIZE * footprint.width + x / CELL_SIZE) as usize];
             let border = x == 0 || y == 0 || x == grid.width - 1 || y == grid.height - 1;
-            if !land { 0 } else if border { 5 } else { i32::MAX / 2 }
+            if !land {
+                0
+            } else if border {
+                5
+            } else {
+                i32::MAX / 2
+            }
         })
         .collect();
     let w = grid.width;

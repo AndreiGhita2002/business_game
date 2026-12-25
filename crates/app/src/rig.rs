@@ -43,7 +43,11 @@ impl Rig {
     }
 
     pub fn key(&mut self, key: KeyCode, down: bool) {
-        if down { self.keys.insert(key) } else { self.keys.remove(&key) };
+        if down {
+            self.keys.insert(key)
+        } else {
+            self.keys.remove(&key)
+        };
     }
 
     /// Keys let go of while the window was not looking would stay down.

@@ -56,7 +56,8 @@ pub struct Args {
 }
 
 fn triple(text: &str) -> Result<Vec3, String> {
-    let n: Vec<f32> = text.split(',').map(|v| v.trim().parse().map_err(|_| format!("{v} is no number"))).collect::<Result<_, _>>()?;
+    let n: Vec<f32> =
+        text.split(',').map(|v| v.trim().parse().map_err(|_| format!("{v} is no number"))).collect::<Result<_, _>>()?;
     <[f32; 3]>::try_from(n).map(Vec3::from).map_err(|_| "three numbers, like 10,-20,30".into())
 }
 
@@ -70,9 +71,7 @@ pub fn named<T: Copy + std::fmt::Debug>(all: &[T], name: &str) -> Result<T, Stri
 
 pub fn run(args: &Args) -> Result<(), String> {
     let sim = match &args.save {
-        Some(path) => {
-            sim::load(&crate::read(path)?).map_err(|e| format!("{}: {e}", path.display()))?.0
-        }
+        Some(path) => sim::load(&crate::read(path)?).map_err(|e| format!("{}: {e}", path.display()))?.0,
         None => {
             let mut spec = IslandSpec::random(args.seed);
             if let Some(b) = &args.biome {
@@ -86,7 +85,8 @@ pub fn run(args: &Args) -> Result<(), String> {
     };
     let terrain = sim.terrain();
     let cells: Vec<CellPos> = terrain.land().map(|(c, _)| c).take(4).collect();
-    let middle = cells.iter().map(|c| Vec2::new(c.x as f32 + 0.5, c.y as f32 + 0.5)).sum::<Vec2>() / cells.len().max(1) as f32
+    let middle = cells.iter().map(|c| Vec2::new(c.x as f32 + 0.5, c.y as f32 + 0.5)).sum::<Vec2>()
+        / cells.len().max(1) as f32
         * CELL_SIZE as f32;
     let ground = |p: Vec2| terrain.height(p.x as i32, p.y as i32).max(sim.water_level()) as f32;
     let place = |v: Vec3| {

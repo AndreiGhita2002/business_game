@@ -13,7 +13,9 @@ use crate::theme;
 pub enum Wish {
     Send(sim::Command),
     Speed(f64),
-    NewGame { seed: u64 },
+    NewGame {
+        seed: u64,
+    },
     Save(String),
     Load(String),
     Delete(String),
@@ -109,8 +111,7 @@ impl Panels {
                     }
                 }
                 ui.separator();
-                for (speed, name, tip) in
-                    [(0.0, "Pause", "Space"), (1.0, "1x", ""), (4.0, "4x", ""), (16.0, "16x", "")]
+                for (speed, name, tip) in [(0.0, "Pause", "Space"), (1.0, "1x", ""), (4.0, "4x", ""), (16.0, "16x", "")]
                 {
                     let button = ui.selectable_label(session.speed() == speed, name);
                     let button = if tip.is_empty() { button } else { button.on_hover_text(tip) };
@@ -319,7 +320,13 @@ impl Panels {
     }
 }
 
-fn choice<T: Copy + PartialEq>(ui: &mut egui::Ui, label: &str, all: &[T], value: &mut T, name: impl Fn(T) -> &'static str) {
+fn choice<T: Copy + PartialEq>(
+    ui: &mut egui::Ui,
+    label: &str,
+    all: &[T],
+    value: &mut T,
+    name: impl Fn(T) -> &'static str,
+) {
     ui.label(label);
     ui.horizontal(|ui| {
         for v in all {

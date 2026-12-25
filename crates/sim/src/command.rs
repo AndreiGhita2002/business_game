@@ -19,15 +19,36 @@ const MAX_NAME: usize = 64;
 pub enum Command {
     /// Someone new is playing, for a company of their own or one that exists.
     /// Host only.
-    AddPlayer { player: PlayerId, name: String, company: Option<Handle<Company>> },
+    AddPlayer {
+        player: PlayerId,
+        name: String,
+        company: Option<Handle<Company>>,
+    },
     /// Host only.
-    SetWaterLevel { level: u16 },
+    SetWaterLevel {
+        level: u16,
+    },
     /// Only the spec travels. Every machine grows the same island from it.
-    PlaceIsland { cell: CellPos, spec: IslandSpec },
-    AddRoute { points: Vec<Point> },
-    SpawnVehicle { route: RouteId, distance: Fixed, speed: Fixed, model: String },
-    RemoveVehicle { vehicle: VehicleId },
-    SetVehicleSpeed { vehicle: VehicleId, speed: Fixed },
+    PlaceIsland {
+        cell: CellPos,
+        spec: IslandSpec,
+    },
+    AddRoute {
+        points: Vec<Point>,
+    },
+    SpawnVehicle {
+        route: RouteId,
+        distance: Fixed,
+        speed: Fixed,
+        model: String,
+    },
+    RemoveVehicle {
+        vehicle: VehicleId,
+    },
+    SetVehicleSpeed {
+        vehicle: VehicleId,
+        speed: Fixed,
+    },
 }
 
 /// A command and its place in the game: the tick it runs on, who sent it, and
@@ -84,13 +105,22 @@ impl Reject {
 pub enum Event {
     PlayerAdded(PlayerId),
     WaterLevelChanged,
-    IslandPlaced { cells: Vec<CellPos> },
+    IslandPlaced {
+        cells: Vec<CellPos>,
+    },
     RouteAdded(RouteId),
     VehicleSpawned(VehicleId),
     VehicleRemoved(VehicleId),
     /// A command did what it asked. Answers every command that was not refused.
-    Accepted { player: PlayerId, sequence: u32 },
-    Rejected { player: PlayerId, sequence: u32, reason: Reject },
+    Accepted {
+        player: PlayerId,
+        sequence: u32,
+    },
+    Rejected {
+        player: PlayerId,
+        sequence: u32,
+        reason: Reject,
+    },
 }
 
 fn good_name(name: &str) -> bool {

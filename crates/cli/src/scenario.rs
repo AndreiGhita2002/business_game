@@ -76,8 +76,18 @@ impl Scenario {
 }
 
 pub const METRICS: [&str; 12] = [
-    "second", "land_cells", "dry_land", "beach", "highest", "mean_height", "plants", "vehicles", "distance", "wind",
-    "accepted", "refused",
+    "second",
+    "land_cells",
+    "dry_land",
+    "beach",
+    "highest",
+    "mean_height",
+    "plants",
+    "vehicles",
+    "distance",
+    "wind",
+    "accepted",
+    "refused",
 ];
 
 /// What happened that the state alone does not tell.

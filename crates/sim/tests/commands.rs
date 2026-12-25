@@ -122,5 +122,7 @@ fn hostile_numbers_are_refused() {
         assert_eq!(t.play(0, Command::SetWaterLevel { level }), Err(Reject::InvalidWaterLevel));
     }
     let name = |name: &str| Command::AddPlayer { player: 5, name: name.into(), company: None };
-    assert!(t.play(0, name("")).is_err() && t.play(0, name("a\nb")).is_err() && t.play(0, name(&"x".repeat(65))).is_err());
+    assert!(
+        t.play(0, name("")).is_err() && t.play(0, name("a\nb")).is_err() && t.play(0, name(&"x".repeat(65))).is_err()
+    );
 }
