@@ -345,13 +345,14 @@ impl Game {
         let names: Vec<String> =
             self.renderer.models.names().filter(|n| *n != editor::SHOWN_AS).map(String::from).collect();
         let mut wish = None;
+        let tall = ui.ctx().content_rect().height() - 110.0;
         egui::Window::new("Model")
             .title_bar(false)
             .anchor(egui::Align2::RIGHT_TOP, [-12.0, 52.0])
             .resizable(false)
             .show(ui.ctx(), |ui| {
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    ui.set_width(300.0);
+                egui::ScrollArea::vertical().max_height(tall).min_scrolled_height(tall).show(ui, |ui| {
+                    ui.set_width(310.0);
                     wish = e.panel(ui, &self.materials, &names);
                 });
             });

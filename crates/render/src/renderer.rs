@@ -512,7 +512,8 @@ fn globals(
         wind: Vec4::new(frame.wind.x, frame.wind.y, (frame.wind.length() / 16.0).min(1.0), 0.0),
         clouds: Vec4::new(frame.drift.x, frame.drift.y, look.cloud_cover, look.cloud_height),
         screen: Vec4::new(sw, sh, 1.0 / sw, 1.0 / sh),
-        fog: Vec4::new(look.fog_start, look.fog_density, look.exposure, 0.0),
+        // Haze lies low, so there is less of it to look through from high up
+        fog: Vec4::new(look.fog_start + frame.camera.position.z * 1.4, look.fog_density, look.exposure, 0.0),
         options: [0, look.clouds as u32, highlight.cells.len() as u32, frame.grid as u32],
         highlight: Vec3::from(highlight.colour).extend(0.55),
         cells,

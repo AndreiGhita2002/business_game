@@ -71,8 +71,7 @@ pub fn named<T: Copy + std::fmt::Debug>(all: &[T], name: &str) -> Result<T, Stri
 pub fn run(args: &Args) -> Result<(), String> {
     let sim = match &args.save {
         Some(path) => {
-            let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-            sim::load(&bytes).map_err(|e| format!("{e:?}"))?.0
+            sim::load(&crate::read(path)?).map_err(|e| format!("{}: {e}", path.display()))?.0
         }
         None => {
             let mut spec = IslandSpec::random(args.seed);

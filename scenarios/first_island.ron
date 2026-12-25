@@ -1,0 +1,7 @@
+// A new game left to itself: one island and some cars on it. Good for looking
+// at what the island generator gives with many seeds.
+(
+    scripts: [Traffic(cars: 12)],
+    seconds: 60,
+    sample_every: 10,
+)

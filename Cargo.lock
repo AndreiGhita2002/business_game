@@ -447,7 +447,11 @@ dependencies = [
  "glam",
  "png",
  "pollster",
+ "postcard",
  "render",
+ "ron",
+ "serde",
+ "session",
  "sim",
  "wgpu",
 ]

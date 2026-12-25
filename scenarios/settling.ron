@@ -1,0 +1,6 @@
+// Islands put into the sea every ten seconds until there are twelve more.
+(
+    scripts: [Settler(every: 200, most: 12), Traffic(cars: 24)],
+    seconds: 180,
+    sample_every: 10,
+)
