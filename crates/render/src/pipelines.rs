@@ -1,6 +1,7 @@
 use bytemuck::Zeroable;
 use voxel::Vertex;
 
+use crate::far::{COLOURS, FACINGS, FarPlant};
 use crate::models::Placed;
 use crate::targets::{DEPTH, DEVELOPED, SAMPLES, SCENE};
 
@@ -20,7 +21,15 @@ pub struct Pipelines {
     pub air: wgpu::BindGroupLayout,
     pub cloud: wgpu::BindGroupLayout,
     pub finish: wgpu::BindGroupLayout,
+    pub paint: wgpu::BindGroupLayout,
+    pub halve: wgpu::BindGroupLayout,
+    pub far_plants: wgpu::BindGroupLayout,
 
+    pub paint_colours: wgpu::RenderPipeline,
+    pub paint_facings: wgpu::RenderPipeline,
+    pub halve_colours: wgpu::RenderPipeline,
+    pub halve_facings: wgpu::RenderPipeline,
+    pub far: wgpu::RenderPipeline,
     pub cast_shadow: wgpu::RenderPipeline,
     pub ground: wgpu::RenderPipeline,
     pub models: wgpu::RenderPipeline,
@@ -82,6 +91,8 @@ struct Shape<'a> {
     buffers: &'a [Option<wgpu::VertexBufferLayout<'a>>],
     depth: Option<wgpu::DepthStencilState>,
     samples: u32,
+    /// How see-through a pixel is decides how many of its samples it fills
+    alpha_to_coverage: bool,
 }
 
 fn pipeline(device: &wgpu::Device, s: Shape) -> wgpu::RenderPipeline {
@@ -108,7 +119,11 @@ fn pipeline(device: &wgpu::Device, s: Shape) -> wgpu::RenderPipeline {
             ..Default::default()
         },
         depth_stencil: s.depth,
-        multisample: wgpu::MultisampleState { count: s.samples, ..Default::default() },
+        multisample: wgpu::MultisampleState {
+            count: s.samples,
+            alpha_to_coverage_enabled: s.alpha_to_coverage,
+            ..Default::default()
+        },
         fragment: s.fragment.map(|(entry, _, _)| wgpu::FragmentState {
             module: s.module,
             entry_point: Some(entry),
@@ -152,6 +167,18 @@ impl Pipelines {
             &[(S::FRAGMENT, uniform), (S::FRAGMENT, flat(true)), (S::FRAGMENT, filtering), (S::FRAGMENT, flat(true))],
         );
 
+        let paint = layout(
+            device,
+            "paint",
+            &[(S::FRAGMENT, buffer(wgpu::BufferBindingType::Storage { read_only: true })), (S::VERTEX, uniform)],
+        );
+        let halve = layout(device, "halve", &[(S::FRAGMENT, flat(true))]);
+        let far_plants = layout(
+            device,
+            "far plants",
+            &[(S::VERTEX, uniform), (S::FRAGMENT, flat(true)), (S::FRAGMENT, flat(true)), (S::FRAGMENT, filtering)],
+        );
+
         let module = |label, parts: &[&str]| {
             device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some(label),
@@ -165,6 +192,10 @@ impl Pipelines {
         let cloud_module = module("clouds", &[&lit[..], &[include_str!("shaders/clouds.wgsl")]].concat());
         let shadow_module = module("shadow", &[COMMON, PLACING, include_str!("shaders/shadow.wgsl")]);
         let finish_module = module("finish", &[COMMON, include_str!("shaders/finish.wgsl")]);
+
+        let views = crate::far::views_source();
+        let paint_module = module("paint", &[COMMON, &views, include_str!("shaders/paint.wgsl")]);
+        let far_module = module("far", &[&lit[..], &[PLACING, &views, include_str!("shaders/far.wgsl")]].concat());
 
         let vertex = Some(wgpu::VertexBufferLayout {
             array_stride: size_of::<Vertex>() as u64,
@@ -181,6 +212,12 @@ impl Pipelines {
             step_mode: wgpu::VertexStepMode::Instance,
             attributes: &wgpu::vertex_attr_array![1 => Float32x4, 2 => Float32x4],
         });
+        let far_buffers = [Some(wgpu::VertexBufferLayout {
+            array_stride: size_of::<FarPlant>() as u64,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Uint32],
+        })];
+        let paint_buffers = [vertex.clone()];
         let ground_buffers = [vertex.clone(), corner];
         let model_buffers = [vertex, placed];
         let depth = |compare, bias| {
@@ -206,6 +243,7 @@ impl Pipelines {
                     buffers: &[],
                     depth: None,
                     samples: 1,
+                    alpha_to_coverage: false,
                 },
             )
         };
@@ -227,10 +265,42 @@ impl Pipelines {
             buffers,
             depth: nearer.clone(),
             samples: SAMPLES,
+            alpha_to_coverage: false,
         };
         let world_only = [&world];
 
+        let paint_only = [&paint];
+        let halve_only = [&halve];
+        let painting = |label, fragment, format| {
+            pipeline(
+                device,
+                Shape {
+                    module: &paint_module,
+                    fragment: Some((fragment, format, None)),
+                    groups: &paint_only,
+                    samples: 1,
+                    ..solid_shape(label, "paint_vertex", fragment, &paint_buffers)
+                },
+            )
+        };
+        let halving = |label, format| {
+            screen(label, &paint_module, &halve_only[..], "halve_vertex", "halve_fragment", format, None)
+        };
+
         Pipelines {
+            paint_colours: painting("paint colours", "paint_colour", COLOURS),
+            paint_facings: painting("paint facings", "paint_facing", FACINGS),
+            halve_colours: halving("halve colours", COLOURS),
+            halve_facings: halving("halve facings", FACINGS),
+            far: pipeline(
+                device,
+                Shape {
+                    module: &far_module,
+                    groups: &[&world, &far_plants],
+                    alpha_to_coverage: true,
+                    ..solid_shape("far", "far_vertex", "far_fragment", &far_buffers)
+                },
+            ),
             cast_shadow: pipeline(
                 device,
                 Shape {
@@ -245,6 +315,7 @@ impl Pipelines {
                         wgpu::DepthBiasState { constant: 1, slope_scale: 1.5, clamp: 0.0 },
                     ),
                     samples: 1,
+                    alpha_to_coverage: false,
                 },
             ),
             ground: pipeline(
@@ -281,6 +352,9 @@ impl Pipelines {
             air,
             cloud,
             finish,
+            paint,
+            halve,
+            far_plants,
         }
     }
 }

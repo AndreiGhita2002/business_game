@@ -238,6 +238,7 @@ impl Panels {
         let s = &self.stats;
         ui.label(format!("ground: {} pieces, {} k quads", s.ground_pieces, s.ground_quads / 1000));
         ui.label(format!("models: {}, {} k quads", s.models, s.model_quads / 1000));
+        ui.label(format!("billboards: {}", s.billboards));
         ui.label(format!("shadows: {} k quads", s.shadow_quads / 1000));
         ui.label(format!("meshes to make: {}", s.waiting));
         ui.label(format!("tick {}, {} vehicles", session.sim().tick(), session.sim().vehicles().len()));

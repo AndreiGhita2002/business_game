@@ -1,11 +1,12 @@
 use std::collections::BTreeMap;
 
-use glam::{Quat, Vec3};
+use glam::Vec3;
 use sim::{CELL_SIZE, CellPos, Terrain};
 use voxel::{CHUNK, HeightMap, LEVELS, terrain_chunk};
 use web_time::Instant;
 use wgpu::util::DeviceExt;
 
+use crate::far::{FAR, FarPlant, quarter_turn};
 use crate::{Frustum, Gpu, ModelId, ModelStore, Placed};
 
 /// The land: its heights and materials as textures, a mesh for each piece of
@@ -25,7 +26,12 @@ struct Piece {
     mesh: Option<(wgpu::Buffer, u32)>,
     /// Put where they go, ready to be copied into a frame
     plants: Vec<(ModelId, Placed)>,
+    /// The same as billboards, and how many
+    far: Option<(wgpu::Buffer, u32)>,
 }
+
+/// Trees lean out of the piece they stand in
+const LEAN: Vec3 = Vec3::new(12.0, 12.0, 0.0);
 
 fn step_for(distance: f32) -> i32 {
     match distance {
@@ -102,6 +108,7 @@ impl Ground {
                         step: None,
                         mesh: None,
                         plants: vec![],
+                        far: None,
                     },
                 );
             }
@@ -110,18 +117,30 @@ impl Ground {
 
     /// Puts the plants where they stand. Apart from the rest as it needs the
     /// models' pivots.
-    pub fn plant(&mut self, terrain: &Terrain, cells: &[CellPos], models: &ModelStore) {
+    pub fn plant(&mut self, gpu: &Gpu, terrain: &Terrain, cells: &[CellPos], models: &ModelStore) {
         for c in cells {
             let Some(cell) = terrain.cell(*c) else { continue };
+            let mut far = BTreeMap::<(i32, i32), Vec<FarPlant>>::new();
             for p in cell.plants() {
                 let (x, y) = (c.x * CELL_SIZE + p.x as i32, c.y * CELL_SIZE + p.y as i32);
-                let Some(piece) = self.pieces.get_mut(&(x / CHUNK * CHUNK, y / CHUNK * CHUNK)) else { continue };
+                let corner = (x / CHUNK * CHUNK, y / CHUNK * CHUNK);
+                let Some(piece) = self.pieces.get_mut(&corner) else { continue };
                 let id = ModelStore::plant(p.species, p.variant);
                 let stands = p.species != sim::PlantSpecies::Boulder && p.species != sim::PlantSpecies::Cactus;
                 let at = Vec3::new(x as f32, y as f32, terrain.height(x, y) as f32);
-                let turn = Quat::from_rotation_z((p.variant >> 6) as f32 * std::f32::consts::FRAC_PI_2);
-                piece.plants.push((id, models.place(id, at, turn, if stands { 1.0 } else { 0.0 })));
+                let turn = quarter_turn(p.variant >> 6);
+                let placed = models.place(id, at, turn, if stands { 1.0 } else { 0.0 });
+                piece.plants.push((id, placed));
+                far.entry(corner).or_default().push(FarPlant::new(id, &placed, p.variant >> 6, stands));
                 piece.high.z = piece.high.z.max(at.z + models.radius(id));
+            }
+            for (corner, plants) in far {
+                let buffer = gpu.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("far plants"),
+                    contents: bytemuck::cast_slice(&plants),
+                    usage: wgpu::BufferUsages::VERTEX,
+                });
+                self.pieces.get_mut(&corner).unwrap().far = Some((buffer, plants.len() as u32));
             }
         }
     }
@@ -174,15 +193,23 @@ impl Ground {
             .filter_map(|p| p.mesh.as_ref().map(|(b, n)| ([p.low.x, p.low.y], b, *n)))
     }
 
+    /// The plants near enough to be drawn as what they are.
     pub fn plants(&self, frustum: &Frustum, reach: f32, eye: Vec3) -> impl Iterator<Item = &(ModelId, Placed)> {
-        // Trees lean out of the piece they stand in
-        let around = Vec3::new(12.0, 12.0, 0.0);
+        let around = LEAN;
         self.pieces
             .values()
             .filter(move |p| {
                 eye.distance(eye.clamp(p.low, p.high)) < reach && frustum.sees(p.low - around, p.high + around)
             })
             .flat_map(|p| &p.plants)
+    }
+
+    /// The billboards of every piece that is too far for that.
+    pub fn far_plants(&self, frustum: &Frustum, eye: Vec3) -> impl Iterator<Item = &(wgpu::Buffer, u32)> {
+        self.pieces
+            .values()
+            .filter(move |p| eye.distance(eye.clamp(p.low, p.high)) >= FAR && frustum.sees(p.low - LEAN, p.high + LEAN))
+            .filter_map(|p| p.far.as_ref())
     }
 }
 

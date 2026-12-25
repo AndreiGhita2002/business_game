@@ -124,11 +124,25 @@ still sends only the spec. Generation now works per voxel column:
 The footprint's edge stays pinned to the sea floor, so any island can go in any
 free cell.
 
+A large island takes much longer to grow than one picture may take. So it appears
+a fixed time after it is placed (1, 3 or 6 seconds, by size), on the same tick on
+every machine, and its cells are taken until then. Each machine does the work in
+small slices in the time it has to spare, and `Simulation::step` does whatever is
+left on that tick. How far the work has come is not part of the world, its
+checksum or a save.
+
 ### Plants
 
 Trees and shrubs are simulation objects, as they will block building and could
 be harvested. The simulation stores a species, position and variant. The voxel
 model and its swaying are presentation only.
+
+From 520 voxels away a plant is a billboard. When the game starts, every plant is
+painted once from 48 sides, most of them steep as the game is seen from above, and
+the picture painted from nearest to the camera's side is shown. The pictures hold
+colours and which way each surface faces, so the light on them still changes with
+the time of day. There are no coarser voxel models in between: those lost a
+cactus altogether and turned snowy pines green. Their shadows still use them.
 
 ### Build grid
 
@@ -392,7 +406,8 @@ Measured on 2026-12-25 on an M4 Max.
 | A frame, browser | 1.7 ms of processor time. The GPU was done 14 ms after being asked, at 2048 x 1536 |
 | Browser memory | 28 MB of WebAssembly memory with one island, 40 MB with eleven small ones, 88 MB after growing a x3. GPU memory is not measured |
 | The web program | 5 MB |
-| Growing an island | x1 about 75 ms natively. x3 about 0.8 s, and 2.1 s in the browser. It is done in one go, so the game stands still meanwhile |
+| Growing an island | x1 takes about 75 ms of work natively, x3 about 0.8 s, and 2.1 s in the browser, spread over many frames. The slowest browser frame while a x3 grows and appears is 40 ms, where all frames took 33 ms in that pane, and the game itself never worked longer than 10 ms in one |
+| Far plants | One quad each. 829 snowy trees were 31,000 quads as coarse models and would be 581,000 as whole ones |
 | A tick with 10,000 vehicles | 0.013 ms |
 | 500 seeds, a minute of game each | 3.2 s |
 

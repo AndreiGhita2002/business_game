@@ -5,6 +5,7 @@ use glam::{Vec2, Vec3, Vec4};
 use sim::{CELL_SIZE, CellPos, SEA_FLOOR, Terrain};
 use wgpu::util::DeviceExt;
 
+use crate::far;
 use crate::globals::{CASCADES, Globals, MAX_HIGHLIGHTED, SHADOW_SIZE, cascades, daylight, sun_direction};
 use crate::ground::Ground;
 use crate::pipelines::{Pipelines, bind};
@@ -43,6 +44,8 @@ pub struct Stats {
     pub ground_quads: u32,
     pub models: u32,
     pub model_quads: u32,
+    /// Plants far away, a quad each
+    pub billboards: u32,
     pub shadow_quads: u32,
     /// Ground meshes still to be made
     pub waiting: usize,
@@ -89,6 +92,8 @@ pub struct Renderer {
     materials: wgpu::Buffer,
     indices: wgpu::Buffer,
     model_vertices: wgpu::Buffer,
+    /// Every plant's pictures, for where it is far away
+    billboards: wgpu::BindGroup,
     placed: Growing,
     corners: Growing,
     shadow_layers: [wgpu::TextureView; CASCADES],
@@ -194,12 +199,16 @@ impl Renderer {
         };
         let clamp = wgpu::AddressMode::ClampToEdge;
         let storage = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST;
+        let materials = init("materials", bytemuck::cast_slice(&material_bytes(materials)), storage);
+        let indices = init("indices", bytemuck::cast_slice(&quads), wgpu::BufferUsages::INDEX);
+        let model_vertices = init("models", bytemuck::cast_slice(models.vertices()), wgpu::BufferUsages::VERTEX);
         let mut renderer = Renderer {
+            billboards: far::paint(gpu, &pipelines, &models, &materials, &model_vertices, &indices),
             ground: Ground::new(gpu, terrain),
             targets: Targets::new(device, [1, 1]),
-            materials: init("materials", bytemuck::cast_slice(&material_bytes(materials)), storage),
-            indices: init("indices", bytemuck::cast_slice(&quads), wgpu::BufferUsages::INDEX),
-            model_vertices: init("models", bytemuck::cast_slice(models.vertices()), wgpu::BufferUsages::VERTEX),
+            materials,
+            indices,
+            model_vertices,
             placed: Growing::new(gpu, wgpu::BufferUsages::VERTEX, 1 << 16),
             corners: Growing::new(gpu, wgpu::BufferUsages::VERTEX, 1 << 12),
             shadow_layers,
@@ -219,31 +228,33 @@ impl Renderer {
             models,
             globals,
         };
-        renderer.plant_all(terrain);
+        renderer.plant_all(gpu, terrain);
         renderer
     }
 
-    fn plant_all(&mut self, terrain: &Terrain) {
+    fn plant_all(&mut self, gpu: &Gpu, terrain: &Terrain) {
         let cells: Vec<CellPos> = terrain.land().map(|(c, _)| c).collect();
-        self.ground.plant(terrain, &cells, &self.models);
+        self.ground.plant(gpu, terrain, &cells, &self.models);
     }
 
     /// Another world altogether.
     pub fn set_terrain(&mut self, gpu: &Gpu, terrain: &Terrain) {
         self.ground = Ground::new(gpu, terrain);
         self.groups = None;
-        self.plant_all(terrain);
+        self.plant_all(gpu, terrain);
     }
 
     /// The same world, in which these cells have changed.
     pub fn update_cells(&mut self, gpu: &Gpu, terrain: &Terrain, cells: &[CellPos]) {
         self.ground.update(gpu, terrain, cells);
-        self.ground.plant(terrain, cells, &self.models);
+        self.ground.plant(gpu, terrain, cells, &self.models);
     }
 
     /// The materials file, read again.
     pub fn set_materials(&mut self, gpu: &Gpu, materials: &Materials) {
         gpu.queue.write_buffer(&self.materials, 0, bytemuck::cast_slice(&material_bytes(materials)));
+        let (vertices, indices) = (&self.model_vertices, &self.indices);
+        self.billboards = far::paint(gpu, &self.pipelines, &self.models, &self.materials, vertices, indices);
     }
 
     /// Adds a figure, or puts it in place of the one that had its name.
@@ -325,10 +336,10 @@ impl Renderer {
         // then what each cascade does
         let mut placed: Vec<Placed> = Vec::new();
         let mut batches = Vec::with_capacity(1 + CASCADES);
-        batches.push(self.gather(&frustum, camera.position, 3200.0, frame.models, &mut placed));
+        batches.push(self.gather(&frustum, camera.position, far::FAR, true, frame.models, &mut placed));
         for c in cascades {
             // The furthest trees' shadows are smaller than a texel
-            batches.push(self.gather(&Frustum::new(c), camera.position, 1800.0, frame.models, &mut placed));
+            batches.push(self.gather(&Frustum::new(c), camera.position, 1800.0, false, frame.models, &mut placed));
         }
         self.placed.write(gpu, bytemuck::cast_slice(&placed));
         self.stats.models = batches[0].iter().map(|b| b.instances.len() as u32).sum();
@@ -336,6 +347,8 @@ impl Renderer {
         self.stats.model_quads = quads(&batches[0]);
         self.stats.shadow_quads = batches[1..].iter().map(|b| quads(b)).sum();
 
+        let far_plants: Vec<_> = self.ground.far_plants(&frustum, camera.position).collect();
+        self.stats.billboards = far_plants.iter().map(|f| f.1).sum();
         let seen: Vec<_> = self.ground.seen(&frustum).collect();
         self.stats.ground_pieces = seen.len() as u32;
         self.stats.ground_quads = seen.iter().map(|s| s.2 / 6).sum();
@@ -395,6 +408,12 @@ impl Renderer {
             }
             pass.set_pipeline(&p.models);
             draw_models(&mut pass, &batches[0]);
+            pass.set_pipeline(&p.far);
+            pass.set_bind_group(1, &self.billboards, &[]);
+            for (plants, count) in far_plants {
+                pass.set_vertex_buffer(0, plants.slice(..));
+                pass.draw(0..6, 0..*count);
+            }
         }
 
         let mut whole = |label, view: &wgpu::TextureView, keep: bool, pipeline, binds: &[&wgpu::BindGroup]| {
@@ -448,6 +467,8 @@ impl Renderer {
         frustum: &Frustum,
         eye: Vec3,
         reach: f32,
+        // Plants in full however far they are, as only a shadow can do without
+        whole_plants: bool,
         others: &[(ModelId, Placed)],
         placed: &mut Vec<Placed>,
     ) -> Vec<Batch> {
@@ -456,8 +477,10 @@ impl Renderer {
             let around = Vec3::splat(self.models.radius(*id));
             frustum.sees(p.position() - around, p.position() + around)
         });
-        for (id, p) in self.ground.plants(frustum, reach, eye).chain(others) {
-            let detail = self.models.detail(*id, eye.distance(p.position()));
+        let plants = self.ground.plants(frustum, reach, eye).map(|p| (p, whole_plants));
+        for ((id, p), whole) in plants.chain(others.map(|p| (p, false))) {
+            let distance = if whole { 0.0 } else { eye.distance(p.position()) };
+            let detail = self.models.detail(*id, distance);
             sorted.entry(detail).or_default().push(*p);
         }
         sorted

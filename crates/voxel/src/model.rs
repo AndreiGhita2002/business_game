@@ -118,6 +118,11 @@ impl VoxelModel {
         (0..h).flat_map(move |z| (0..d).flat_map(move |y| (0..w).map(move |x| [x, y, z])))
     }
 
+    /// How many voxels are not air.
+    pub fn volume(&self) -> usize {
+        self.positions().filter(|p| !self.get(*p).is_air()).count()
+    }
+
     /// The same shape in voxels twice the size, for drawing from far away.
     pub fn coarser(&self) -> VoxelModel {
         let half = self.size.map(|v| (v + 1) / 2);

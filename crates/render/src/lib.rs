@@ -2,6 +2,7 @@
 
 mod camera;
 mod capture;
+mod far;
 mod globals;
 mod gpu;
 mod ground;

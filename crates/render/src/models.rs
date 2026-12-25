@@ -6,6 +6,8 @@ use glam::{Quat, Vec3};
 use sim::PlantSpecies;
 use voxel::{Figure, Mesh, Part, Vertex};
 
+/// How many models there are of plants, which come first.
+pub(crate) const PLANTS: u32 = PlantSpecies::ALL.len() as u32 * PLANT_VARIANTS;
 /// How many models each species of plant has.
 pub const PLANT_VARIANTS: u32 = 4;
 /// Every model in its own size, and in voxels twice and four times as big.
@@ -27,7 +29,15 @@ struct Model {
     /// Where each detail's quads are in the shared vertex buffer
     details: [(i32, u32); DETAILS],
     pivot: Vec3,
+    /// Half of its size
+    middle: Vec3,
     radius: f32,
+}
+
+impl ModelId {
+    pub(crate) fn index(self) -> usize {
+        self.0 as usize
+    }
 }
 
 /// Every model there is, in one vertex buffer.
@@ -83,16 +93,24 @@ impl ModelStore {
     fn add(&mut self, part: &Part) -> ModelId {
         let mut model = part.model.clone();
         let mut scale = 1;
+        let whole = part.model.volume();
+        let mut last = (0, 0);
         let details = std::array::from_fn(|_| {
+            // Thin things such as a cactus's arms fall through a coarser grid.
+            // What would lose much of itself is left as it was.
+            if model.volume() * scale as usize * (scale * scale) as usize * 4 < whole * 3 {
+                return last;
+            }
             let Mesh { vertices } = model.mesh(scale);
             let place = (self.vertices.len() as i32, vertices.len() as u32 / 4 * 6);
             self.vertices.extend(vertices);
             model = model.coarser();
             scale *= 2;
+            last = place;
             place
         });
         let size = Vec3::from(part.model.size().map(|v| v as f32));
-        self.models.push(Model { details, pivot: part.pivot, radius: size.length() });
+        self.models.push(Model { details, pivot: part.pivot, middle: size / 2.0, radius: size.length() });
         ModelId(self.models.len() as u32 - 1)
     }
 
@@ -102,6 +120,16 @@ impl ModelStore {
 
     pub(crate) fn radius(&self, id: ModelId) -> f32 {
         self.models[id.0 as usize].radius
+    }
+
+    /// The middle of every plant, and how far its corners are from there.
+    pub(crate) fn plants(&self) -> impl Iterator<Item = (Vec3, f32)> {
+        self.models[..PLANTS as usize].iter().map(|m| (m.middle, m.radius / 2.0))
+    }
+
+    /// A model in its own size: its first vertex and the number of indices.
+    pub(crate) fn whole(&self, index: usize) -> (i32, u32) {
+        self.models[index].details[0]
     }
 
     /// The first vertex and the number of indices for how far away it is.
