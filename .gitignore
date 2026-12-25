@@ -45,3 +45,7 @@ build/
 
 # quicksaves the game writes, see QUICKSAVE_PATH in main.cpp
 /saves/
+
+# Rust
+/target/
+/crates/app/dist/

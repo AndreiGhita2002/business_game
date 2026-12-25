@@ -1,0 +1,17 @@
+[package]
+name = "cli"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "bg"
+path = "src/main.rs"
+
+[dependencies]
+sim.workspace = true
+clap = { version = "4", features = ["derive"] }
+png = "0.18"

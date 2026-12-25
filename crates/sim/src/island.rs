@@ -1,0 +1,586 @@
+//! Growing an island out of the sea.
+//!
+//! An island follows from its [`IslandSpec`] alone, in its own coordinates, so
+//! every machine grows the same one from the same few bytes, wherever it is
+//! put. The steps:
+//!
+//! 1. How far every column is from the edge of the footprint.
+//! 2. The coast: that distance pushed inwards and bent by noise at several
+//!    scales, so that nothing of the cells' squares is left.
+//! 3. The relief, by elevation, rising from the beach.
+//! 4. Water: where rain would run to and how much of it, and valleys cut that
+//!    deep. This is what makes hills look worn rather than noisy.
+//! 5. Slumping: slopes too steep to stand slide until they are not.
+//! 6. What the ground is made of, from height, slope, damp and biome.
+//! 7. Plants, by the same things.
+//!
+//! The columns by the footprint's edge stay at the sea floor, so an island
+//! fits any free cells.
+
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    CELL_SIZE, Cell, CellPos, Fixed, MAX_HEIGHT, MAX_PLANTS_PER_CELL, Material, PerlinNoise, Plant, PlantSpecies, Rng,
+    SEA_FLOOR, Terrain,
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[repr(u8)]
+pub enum IslandShape {
+    Square,
+    Line,
+    L,
+    T,
+    Zigzag,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[repr(u8)]
+pub enum Elevation {
+    Flat,
+    Hilly,
+    Mountainous,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[repr(u8)]
+pub enum Biome {
+    Grassland,
+    Desert,
+    Snowy,
+}
+
+impl IslandShape {
+    pub const ALL: [IslandShape; 5] =
+        [IslandShape::Square, IslandShape::Line, IslandShape::L, IslandShape::T, IslandShape::Zigzag];
+
+    pub fn name(self) -> &'static str {
+        ["Square", "Line", "L", "T", "Zigzag"][self as usize]
+    }
+}
+impl Elevation {
+    pub const ALL: [Elevation; 3] = [Elevation::Flat, Elevation::Hilly, Elevation::Mountainous];
+
+    pub fn name(self) -> &'static str {
+        ["Flat", "Hilly", "Mountainous"][self as usize]
+    }
+}
+impl Biome {
+    pub const ALL: [Biome; 3] = [Biome::Grassland, Biome::Desert, Biome::Snowy];
+
+    pub fn name(self) -> &'static str {
+        ["Grassland", "Desert", "Snowy"][self as usize]
+    }
+}
+
+/// Everything an island is grown from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct IslandSpec {
+    pub shape: IslandShape,
+    /// Quarter turns. Only the remainder by 4 counts.
+    pub rotation: u8,
+    pub elevation: Elevation,
+    pub biome: Biome,
+    pub seed: u32,
+}
+
+impl IslandSpec {
+    pub fn random(seed: u64) -> IslandSpec {
+        let mut rng = Rng::new(seed, 0x6973_6c65);
+        IslandSpec {
+            shape: IslandShape::ALL[rng.below(5) as usize],
+            rotation: rng.below(4) as u8,
+            elevation: Elevation::ALL[rng.below(3) as usize],
+            biome: Biome::ALL[rng.below(3) as usize],
+            seed: rng.next_u32(),
+        }
+    }
+}
+
+/// The cells an island covers, the lowest of each axis being 0.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Footprint {
+    pub cells: [CellPos; 4],
+    pub width: i32,
+    pub height: i32,
+}
+
+pub fn island_footprint(shape: IslandShape, rotation: u8) -> Footprint {
+    let mut cells = match shape {
+        IslandShape::Square => [(0, 0), (1, 0), (0, 1), (1, 1)],
+        IslandShape::Line => [(0, 0), (1, 0), (2, 0), (3, 0)],
+        IslandShape::L => [(0, 0), (0, 1), (0, 2), (1, 2)],
+        IslandShape::T => [(0, 0), (1, 0), (2, 0), (1, 1)],
+        IslandShape::Zigzag => [(1, 0), (2, 0), (0, 1), (1, 1)],
+    };
+    for _ in 0..rotation % 4 {
+        cells = cells.map(|(x, y)| (-y, x));
+    }
+    let low = cells.iter().fold((i32::MAX, i32::MAX), |l, c| (l.0.min(c.0), l.1.min(c.1)));
+    let mut cells = cells.map(|(x, y)| CellPos { x: x - low.0, y: y - low.1 });
+    cells.sort_by_key(|c| (c.y, c.x));
+    Footprint {
+        width: cells.iter().map(|c| c.x + 1).max().unwrap(),
+        height: cells.iter().map(|c| c.y + 1).max().unwrap(),
+        cells,
+    }
+}
+
+/// Where to put `spec` for it to be in the middle of the world. `None` when it
+/// is too big.
+pub fn centred_cell(terrain: &Terrain, spec: &IslandSpec) -> Option<CellPos> {
+    let f = island_footprint(spec.shape, spec.rotation);
+    let (w, h) = terrain.cells();
+    (f.width <= w && f.height <= h).then(|| CellPos { x: (w - f.width) / 2, y: (h - f.height) / 2 })
+}
+
+/// Grows an island with the corner of its footprint at `at`, and says which
+/// cells it covered. `None`, having changed nothing, where it hangs off the
+/// world or over land, or where the water leaves no room for it.
+pub fn place_island(terrain: &mut Terrain, at: CellPos, spec: &IslandSpec, water: u16) -> Option<Vec<CellPos>> {
+    let footprint = island_footprint(spec.shape, spec.rotation);
+    let (w, h) = terrain.cells();
+    if !(0..w).contains(&at.x) || !(0..h).contains(&at.y) || !(SEA_FLOOR + 2..=MAX_HEIGHT / 2).contains(&water) {
+        return None;
+    }
+    let cells: Vec<CellPos> = footprint.cells.iter().map(|c| CellPos { x: at.x + c.x, y: at.y + c.y }).collect();
+    if !cells.iter().all(|c| terrain.is_ocean(*c)) {
+        return None;
+    }
+    let grown = Growing::grow(spec, &footprint, water as i32);
+    for (local, world) in footprint.cells.iter().zip(&cells) {
+        terrain.put_cell(*world, grown.cell(*local));
+    }
+    Some(cells)
+}
+
+/// How an elevation is shaped, in voxels.
+struct Relief {
+    /// How high the land behind the beach is before any hills
+    lift: i32,
+    hills: i32,
+    mountains: i32,
+    /// How far across the hills are
+    span: i64,
+    /// How deep the largest streams cut
+    valleys: i32,
+    /// The steepest slope that stands, in 1/256 voxel a voxel
+    steepest: i32,
+}
+
+fn relief_of(elevation: Elevation) -> Relief {
+    match elevation {
+        Elevation::Flat => Relief { lift: 5, hills: 9, mountains: 0, span: 130, valleys: 5, steepest: 200 },
+        Elevation::Hilly => Relief { lift: 9, hills: 58, mountains: 0, span: 150, valleys: 16, steepest: 330 },
+        Elevation::Mountainous => {
+            Relief { lift: 12, hills: 50, mountains: 135, span: 210, valleys: 30, steepest: 560 }
+        }
+    }
+}
+
+/// How far in from the footprint's edge the coast is on average, how far the
+/// noise moves it either way, and how much of the edge stays sea floor
+/// whatever the noise does.
+const COAST_MARGIN: i32 = 60;
+const COAST_WOBBLE: i32 = 47;
+const EDGE: i32 = 6;
+const _: () = assert!(COAST_MARGIN - COAST_WOBBLE > EDGE);
+
+/// Heights here are in 1/256 voxel
+const UNIT: i32 = 256;
+
+struct Growing {
+    width: i32,
+    height: i32,
+    biome: Biome,
+    /// In whole voxels
+    tops: Vec<i32>,
+    materials: Vec<Material>,
+    plants: Vec<(i32, i32, PlantSpecies, u8)>,
+}
+
+impl Growing {
+    fn grow(spec: &IslandSpec, footprint: &Footprint, water: i32) -> Growing {
+        let (width, height) = (footprint.width * CELL_SIZE, footprint.height * CELL_SIZE);
+        let grid = Grid { width, height };
+        let distance = edge_distance(footprint, &grid);
+        // The same, with the corners rounded off
+        let mut rounded = distance.clone();
+        blur(&mut rounded, &grid, 34);
+        blur(&mut rounded, &grid, 34);
+        let relief = relief_of(spec.elevation);
+        let noise = PerlinNoise::new(spec.seed);
+        let floor = SEA_FLOOR as i32 * UNIT;
+
+        // 2 and 3
+        let mut land = vec![floor; grid.len()];
+        for (x, y, i) in grid.columns() {
+            let edge = distance[i];
+            if edge <= EDGE * 5 {
+                continue;
+            }
+            let (fx, fy) = (Fixed::int(x as i64) + Fixed::HALF, Fixed::int(y as i64) + Fixed::HALF);
+            let bend = noise.octaves(fx / 155 + Fixed::int(17), fy / 155 + Fixed::int(41), 6) * 5 / 2;
+            let bend = bend.clamp(-Fixed::ONE, Fixed::ONE) * COAST_WOBBLE as i64;
+            let inland = Fixed::ratio(edge.min(rounded[i]) as i64, 5) - Fixed::int(COAST_MARGIN as i64) + bend;
+
+            let top = if inland <= Fixed::ZERO {
+                // The shallows, falling away faster further out
+                Fixed::int(water as i64) + inland / 4 - inland * inland / 160
+            } else {
+                // The beach is wide in some places and hardly there in others
+                let beach = Fixed::int(6) + noise.at(fx / 90 + Fixed::int(70), fy / 90 + Fixed::int(3)) * 8;
+                let rise = ((inland - beach + Fixed::int(6)) / 70).clamp(Fixed::ZERO, Fixed::ONE);
+                let rise = rise * rise * (Fixed::int(3) - rise * 2);
+                let (hx, hy) = (fx / relief.span, fy / relief.span);
+                let hills = (noise.octaves(hx, hy, 5) + Fixed::HALF).clamp(Fixed::ZERO, Fixed::ratio(5, 4));
+                let mut up = Fixed::int(relief.lift as i64) + hills * relief.hills as i64;
+                if relief.mountains > 0 {
+                    // The ranges themselves wander, so that no ridge is straight
+                    let wander = noise.octaves(hx * 2 + Fixed::int(31), hy * 2 + Fixed::int(7), 3) / 4;
+                    let ranges = noise.ridges(hx + wander, hy + wander, 5);
+                    up += ranges * ranges * hills * (relief.mountains * 2) as i64;
+                }
+                Fixed::int(water as i64) + inland.min(beach.max(Fixed::ONE)) / 4 + rise * up
+            };
+            // Wherever the noise wants the coast, the ground climbs out of the
+            // sea floor by the edge, so it never ends in a wall there
+            let climb = Fixed::int(SEA_FLOOR as i64) + Fixed::ratio((edge - EDGE * 5) as i64, 6);
+            let limit = climb.min(Fixed::int(MAX_HEIGHT as i64 - 1));
+            land[i] = ((top.min(limit).0 >> (Fixed::FRAC_BITS - 8)) as i32).max(floor);
+        }
+
+        carve_valleys(&mut land, &grid, &relief, water * UNIT);
+        slump(&mut land, &grid, relief.steepest, floor);
+
+        let tops: Vec<i32> = land.iter().map(|h| (h / UNIT).clamp(SEA_FLOOR as i32, MAX_HEIGHT as i32)).collect();
+        let mut grown =
+            Growing { width, height, biome: spec.biome, materials: vec![Material::SeaBed; grid.len()], tops, plants: vec![] };
+        grown.cover(&land, &grid, &noise, water);
+        grown.plant(&land, &grid, &noise, water, spec.seed);
+        grown
+    }
+
+    /// Step 6: what each column is topped with.
+    fn cover(&mut self, land: &[i32], grid: &Grid, noise: &PerlinNoise, water: i32) {
+        for (x, y, i) in grid.columns() {
+            let over = self.tops[i] - water;
+            if self.tops[i] <= SEA_FLOOR as i32 {
+                continue;
+            }
+            let slope = grid.slope(land, x, y);
+            // Borders between two kinds of ground wander instead of following
+            // a height exactly
+            let (fx, fy) = (Fixed::int(x as i64), Fixed::int(y as i64));
+            let rough = (noise.octaves(fx / 24 + Fixed::int(90), fy / 24, 3) * 16).floor() as i32;
+            let damp = damp(noise, fx, fy);
+            let slope_rough = slope + rough * 6;
+            self.materials[i] = match self.biome {
+                Biome::Grassland => {
+                    if over <= 2 + rough / 6 {
+                        if slope_rough > 260 { Material::Gravel } else { Material::Sand }
+                    } else if slope_rough > 380 {
+                        Material::Rock
+                    } else if over + rough > 118 && slope_rough < 300 {
+                        Material::Snow
+                    } else if slope_rough > 290 || over + rough > 100 {
+                        if over > 70 { Material::Rock } else { Material::Dirt }
+                    } else if damp > 40 {
+                        Material::Moss
+                    } else if damp < -36 || over + rough > 80 {
+                        Material::DryGrass
+                    } else {
+                        Material::Grass
+                    }
+                }
+                Biome::Desert => {
+                    if slope_rough > 330 {
+                        Material::Sandstone
+                    } else if over > 6 && (damp < -30 || over + rough > 60) {
+                        Material::RedSand
+                    } else if over > 6 && damp > 62 {
+                        Material::DryGrass
+                    } else {
+                        Material::Sand
+                    }
+                }
+                Biome::Snowy => {
+                    if over <= 1 + rough / 6 {
+                        if damp > 20 && over >= 0 { Material::Ice } else { Material::Gravel }
+                    } else if slope_rough > 350 {
+                        Material::Rock
+                    } else if damp < -56 && over < 40 {
+                        Material::DryGrass
+                    } else {
+                        Material::Snow
+                    }
+                }
+            };
+        }
+    }
+
+    /// Step 7: one try in every few voxels, more likely to take where it suits.
+    fn plant(&mut self, land: &[i32], grid: &Grid, noise: &PerlinNoise, water: i32, seed: u32) {
+        const SPACING: i32 = 9;
+        let mut rng = Rng::new(seed as u64, 0x7472_6565);
+        for gy in 0..self.height / SPACING {
+            for gx in 0..self.width / SPACING {
+                // Drawn whether or not they are used, so one place never
+                // changes what grows in the next
+                let (jx, jy) = (rng.below(SPACING as u32) as i32, rng.below(SPACING as u32) as i32);
+                let (luck, pick, variant) = (rng.below(100) as i32, rng.below(100), rng.below(256) as u8);
+                let (x, y) = (gx * SPACING + jx, gy * SPACING + jy);
+                let i = grid.index(x, y);
+                let over = self.tops[i] - water;
+                if over < 3 || grid.slope(land, x, y) > 300 {
+                    continue;
+                }
+                let (fx, fy) = (Fixed::int(x as i64), Fixed::int(y as i64));
+                let damp = damp(noise, fx, fy);
+                // Woods and clearings
+                let woods = (noise.octaves(fx / 70 + Fixed::int(120), fy / 70 + Fixed::int(60), 3) * 200).floor() as i32;
+                use Material as M;
+                use PlantSpecies as P;
+                let (chance, species) = match (self.biome, self.materials[i]) {
+                    (Biome::Grassland, M::Sand) if over < 9 => (7, P::Palm),
+                    (Biome::Grassland, M::Grass | M::Moss | M::DryGrass) => {
+                        let tree = match pick {
+                            _ if over > 62 => P::Pine,
+                            0..50 if damp > 0 => P::Oak,
+                            0..35 => P::Birch,
+                            35..70 => P::Oak,
+                            70..96 => P::Shrub,
+                            _ => P::Boulder,
+                        };
+                        (14 + woods + damp / 3 - over / 6, tree)
+                    }
+                    (Biome::Grassland, M::Rock | M::Dirt) => (4, P::Boulder),
+                    (Biome::Desert, M::DryGrass) => (40, if pick < 45 { P::Palm } else { P::DryShrub }),
+                    (Biome::Desert, _) => {
+                        (5 + woods / 12, if pick < 45 { P::Cactus } else if pick < 85 { P::DryShrub } else { P::Boulder })
+                    }
+                    (Biome::Snowy, M::Snow | M::DryGrass) => (10 + woods, if pick < 92 { P::SnowyPine } else { P::Boulder }),
+                    _ => (0, P::Boulder),
+                };
+                if luck < chance.min(78) {
+                    self.plants.push((x, y, species, variant));
+                }
+            }
+        }
+    }
+
+    fn cell(&self, at: CellPos) -> Cell {
+        let (ox, oy) = (at.x * CELL_SIZE, at.y * CELL_SIZE);
+        let rows = || (0..CELL_SIZE).map(|y| ((oy + y) * self.width + ox) as usize);
+        let row = CELL_SIZE as usize;
+        let heights = rows().flat_map(|r| self.tops[r..r + row].iter().map(|h| *h as u16)).collect();
+        let materials = rows().flat_map(|r| self.materials[r..r + row].iter().copied()).collect();
+        let mine = |v: i32, o: i32| u8::try_from(v - o).ok();
+        let plants = self
+            .plants
+            .iter()
+            .filter_map(|(x, y, species, variant)| {
+                Some(Plant { x: mine(*x, ox)?, y: mine(*y, oy)?, species: *species, variant: *variant })
+            })
+            .take(MAX_PLANTS_PER_CELL)
+            .collect();
+        Cell::new(self.biome, heights, materials, plants).expect("an island grows whole cells")
+    }
+}
+
+/// Roughly -100 to 100.
+fn damp(noise: &PerlinNoise, x: Fixed, y: Fixed) -> i32 {
+    (noise.octaves(x / 180 + Fixed::int(200), y / 180 + Fixed::int(33), 3) * 170).floor() as i32
+}
+
+struct Grid {
+    width: i32,
+    height: i32,
+}
+
+impl Grid {
+    fn len(&self) -> usize {
+        (self.width * self.height) as usize
+    }
+
+    fn index(&self, x: i32, y: i32) -> usize {
+        (y * self.width + x) as usize
+    }
+
+    fn columns(&self) -> impl Iterator<Item = (i32, i32, usize)> + use<> {
+        let (w, h) = (self.width, self.height);
+        (0..h).flat_map(move |y| (0..w).map(move |x| (x, y, (y * w + x) as usize)))
+    }
+
+    /// How steep the ground is, in 1/256 voxel a voxel.
+    fn slope(&self, land: &[i32], x: i32, y: i32) -> i32 {
+        let at = |x: i32, y: i32| land[self.index(x.clamp(0, self.width - 1), y.clamp(0, self.height - 1))];
+        let (dx, dy) = ((at(x + 2, y) - at(x - 2, y)) / 4, (at(x, y + 2) - at(x, y - 2)) / 4);
+        ((dx * dx + dy * dy) as u32).isqrt() as i32
+    }
+
+    /// Eight neighbours, the straight ones first.
+    fn around(&self) -> [i32; 8] {
+        let w = self.width;
+        [-1, 1, -w, w, -w - 1, -w + 1, w - 1, w + 1]
+    }
+}
+
+/// How far each column is from the nearest one off the footprint, in fifths of
+/// a voxel: 5 for a step across and 7 for a diagonal one.
+fn edge_distance(footprint: &Footprint, grid: &Grid) -> Vec<i32> {
+    let mut inside = vec![false; (footprint.width * footprint.height) as usize];
+    footprint.cells.iter().for_each(|c| inside[(c.y * footprint.width + c.x) as usize] = true);
+    let mut d: Vec<i32> = grid
+        .columns()
+        .map(|(x, y, _)| {
+            let land = inside[(y / CELL_SIZE * footprint.width + x / CELL_SIZE) as usize];
+            let border = x == 0 || y == 0 || x == grid.width - 1 || y == grid.height - 1;
+            if !land { 0 } else if border { 5 } else { i32::MAX / 2 }
+        })
+        .collect();
+    let w = grid.width;
+    let inner = |x: i32, y: i32| x > 0 && y > 0 && x < grid.width - 1 && y < grid.height - 1;
+    let mut pass = |i: usize, steps: [(i32, i32); 4]| {
+        for (o, cost) in steps {
+            d[i] = d[i].min(d[(i as i32 + o) as usize] + cost);
+        }
+    };
+    for (x, y, i) in grid.columns().filter(|(x, y, _)| inner(*x, *y)) {
+        let _ = (x, y);
+        pass(i, [(-1, 5), (-w, 5), (-w - 1, 7), (-w + 1, 7)]);
+    }
+    for i in (0..grid.len()).rev() {
+        let (x, y) = (i as i32 % w, i as i32 / w);
+        if inner(x, y) {
+            pass(i, [(1, 5), (w, 5), (w + 1, 7), (w - 1, 7)]);
+        }
+    }
+    d
+}
+
+/// Step 4: lets a drop of rain on every column run to the sea and cuts a valley
+/// along the way it goes, deeper the more water comes through.
+fn carve_valleys(land: &mut [i32], grid: &Grid, relief: &Relief, water: i32) {
+    // Small dips would swallow the water at once, so it runs over a smoothed
+    // copy of the ground
+    let mut smooth = land.to_vec();
+    blur(&mut smooth, grid, 4);
+    let mut order: Vec<u32> = (0..land.len() as u32).filter(|i| smooth[*i as usize] > water).collect();
+    order.sort_unstable_by_key(|i| (std::cmp::Reverse(smooth[*i as usize]), *i));
+    let around = grid.around();
+    let mut flow = vec![1u32; land.len()];
+    for i in &order {
+        let i = *i as usize;
+        // Land never reaches the edge of the grid, so there is always a
+        // neighbour on every side
+        let (mut best, mut to) = (0, None);
+        for (n, o) in around.iter().enumerate() {
+            let j = (i as i32 + o) as usize;
+            // A diagonal step is longer, so the same drop is gentler
+            let drop = (smooth[i] - smooth[j]) * if n < 4 { 7 } else { 5 };
+            if drop > best {
+                (best, to) = (drop, Some(j));
+            }
+        }
+        if let Some(j) = to {
+            flow[j] += flow[i];
+        }
+    }
+    let mut cut: Vec<i32> = flow
+        .iter()
+        .zip(&smooth)
+        .map(|(f, h)| {
+            if *h <= water {
+                return 0;
+            }
+            // Water over 4000 columns cuts all the way
+            let depth = (f.saturating_sub(24).min(4000) * 256).isqrt() as i32 * relief.valleys * UNIT / 1012;
+            // Never below the shore, and hardly at all close to it
+            depth.min((h - water) * 2 / 3)
+        })
+        .collect();
+    // From a scratch one column wide to a valley with sides
+    let peak = cut.clone();
+    blur(&mut cut, grid, 5);
+    for ((h, c), p) in land.iter_mut().zip(&cut).zip(&peak) {
+        *h -= (c * 5 / 2).min(relief.valleys * UNIT) + p / 6;
+    }
+}
+
+/// A box blur `reach` columns each way, along x and then y.
+fn blur(field: &mut [i32], grid: &Grid, reach: i32) {
+    let (w, h) = (grid.width, grid.height);
+    let mut line = Vec::new();
+    let mut run = |start: i32, step: i32, count: i32, field: &mut [i32]| {
+        line.clear();
+        line.extend((0..count).map(|i| field[(start + i * step) as usize]));
+        let at = |i: i32| line[i.clamp(0, count - 1) as usize] as i64;
+        let mut sum: i64 = (-reach..=reach).map(at).sum();
+        for i in 0..count {
+            field[(start + i * step) as usize] = (sum / (2 * reach + 1) as i64) as i32;
+            sum += at(i + reach + 1) - at(i - reach);
+        }
+    };
+    (0..h).for_each(|y| run(y * w, 1, w, field));
+    (0..w).for_each(|x| run(x, w, h, field));
+}
+
+/// Step 5: moves ground from slopes that are too steep to the foot of them.
+fn slump(land: &mut [i32], grid: &Grid, steepest: i32, floor: i32) {
+    let around = grid.around();
+    let mut change = vec![0i32; land.len()];
+    for _ in 0..12 {
+        for (x, y, i) in grid.columns() {
+            if land[i] <= floor || x == 0 || y == 0 || x == grid.width - 1 || y == grid.height - 1 {
+                continue;
+            }
+            let (mut steep, mut to) = (0, 0);
+            for (n, o) in around.iter().enumerate() {
+                let j = (i as i32 + o) as usize;
+                let over = land[i] - land[j] - if n < 4 { steepest } else { steepest * 7 / 5 };
+                if over > steep {
+                    (steep, to) = (over, j);
+                }
+            }
+            // What slides into the sea outside the island is gone
+            if steep > 0 {
+                change[i] -= steep / 4;
+                if land[to] > floor {
+                    change[to] += steep / 4;
+                }
+            }
+        }
+        for (h, c) in land.iter_mut().zip(change.iter_mut()) {
+            *h = (*h + *c).max(floor);
+            *c = 0;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_footprint_is_four_cells_from_zero() {
+        for shape in IslandShape::ALL {
+            for rotation in 0..4 {
+                let f = island_footprint(shape, rotation);
+                assert_eq!(f.cells.iter().map(|c| c.x).min(), Some(0));
+                assert_eq!(f.cells.iter().map(|c| c.y).min(), Some(0));
+                assert!(f.cells.windows(2).all(|p| p[0] != p[1]));
+                assert!(f.width * f.height <= 6 && f.width <= 4 && f.height <= 4);
+            }
+            assert_eq!(island_footprint(shape, 4), island_footprint(shape, 0));
+        }
+    }
+
+    #[test]
+    fn every_choice_of_spec_comes_up() {
+        let specs: Vec<_> = (0..200).map(IslandSpec::random).collect();
+        assert!(IslandShape::ALL.iter().all(|s| specs.iter().any(|p| p.shape == *s)));
+        assert!(Elevation::ALL.iter().all(|e| specs.iter().any(|p| p.elevation == *e)));
+        assert!(Biome::ALL.iter().all(|b| specs.iter().any(|p| p.biome == *b)));
+    }
+}

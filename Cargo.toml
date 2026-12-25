@@ -1,0 +1,46 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+default-members = ["crates/app"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# egui decides the wgpu and winit versions: upgrade the three together.
+[workspace.dependencies]
+sim = { path = "crates/sim" }
+content = { path = "crates/content" }
+session = { path = "crates/session" }
+voxel = { path = "crates/voxel" }
+render = { path = "crates/render" }
+wgpu = { version = "30.0", default-features = false, features = ["std", "wgsl", "metal", "vulkan", "dx12", "webgpu"] }
+winit = "0.30.13"
+egui = { version = "0.38.1", default-features = false, features = ["default_fonts"] }
+egui-wgpu = { version = "0.38.1", default-features = false }
+egui-winit = { version = "0.38.1", default-features = false }
+glam = { version = "0.34", features = ["bytemuck"] }
+bytemuck = { version = "1", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+postcard = { version = "1", features = ["use-std"] }
+ron = "0.12"
+log = "0.4"
+pollster = "0.4"
+web-time = "1.1"
+
+# Simulation arithmetic must behave the same in every build
+[profile.dev]
+opt-level = 1
+overflow-checks = true
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+overflow-checks = true
+debug = "line-tables-only"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+too_many_arguments = "allow"

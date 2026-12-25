@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Business Game</title>
+  <link data-trunk rel="rust" data-bin="business_game" data-wasm-opt="z">
+  <style>
+    html, body { margin: 0; height: 100%; background: #8fb4cc; overflow: hidden; font-family: system-ui, sans-serif; }
+    canvas { display: block; width: 100vw; height: 100vh; outline: none; }
+    #message { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; color: #10222e; padding: 2rem; }
+  </style>
+</head>
+<body>
+  <canvas id="game" tabindex="0"></canvas>
+  <div id="message">Loading…</div>
+</body>
+</html>

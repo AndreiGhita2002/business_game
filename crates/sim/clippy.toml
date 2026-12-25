@@ -1,0 +1,7 @@
+# The rules that keep every machine in step. See docs/rust_rewrite.md.
+disallowed-types = [
+    { path = "std::collections::HashMap", reason = "iteration order is random; use BTreeMap or Pool" },
+    { path = "std::collections::HashSet", reason = "iteration order is random; use BTreeSet" },
+    { path = "std::time::Instant", reason = "the simulation counts ticks" },
+    { path = "std::time::SystemTime", reason = "the simulation counts ticks" },
+]

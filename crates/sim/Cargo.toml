@@ -1,0 +1,13 @@
+[package]
+name = "sim"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# Nothing that draws, does I/O or reads a clock belongs here.
+[dependencies]
+serde.workspace = true
+postcard.workspace = true
