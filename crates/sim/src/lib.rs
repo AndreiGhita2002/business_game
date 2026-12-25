@@ -33,7 +33,8 @@ mod wind;
 pub(crate) use island::put_island;
 
 pub use cities::{
-    Building, BuildingKind, Cities, City, CityId, CityPlan, CitySize, CitySpec, LOT_TILES, TilePos, city_corner,
+    Building, BuildingKind, BuildingShape, Cities, City, CityId, CityPlan, CitySize, CitySpec, LOT_TILES, TilePos,
+    city_corner,
 };
 pub use command::{Command, Event, MAX_COMMAND_BYTES, Reject, StampedCommand};
 pub use fixed::{Fixed, mul_div, wrap};

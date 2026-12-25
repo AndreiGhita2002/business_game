@@ -2,7 +2,7 @@
     variants: {},
     parts: [
         (
-            name: "residential.low",
+            name: "residential.low.1x1",
             parent: None,
             pivot: (6.0, 6.0, 0.0),
             at: (0.0, 0.0, 0.0),

@@ -8,15 +8,14 @@ use crate::*;
 
 /// How many tiles across a road is.
 const ROAD: i32 = 2;
-/// How many tiles across the ground of one building is.
+/// How many tiles across a lot is. A building has one to four of them.
 pub const LOT_TILES: i32 = 2;
-/// How many lots there are between two roads. Never more than two deep, so
-/// that every one of them is at a road.
-const BLOCK: (i32, i32) = (3, 2);
-/// From one road to the next, in tiles
-const PERIOD: (i32, i32) = (BLOCK.0 * LOT_TILES + ROAD, BLOCK.1 * LOT_TILES + ROAD);
+/// How many lots there are from one road to the next.
+const BLOCK: i32 = 3;
+/// The same in tiles, with the road
+const PERIOD: i32 = BLOCK * LOT_TILES + ROAD;
 /// Off flat islands, how much the ground may rise within a tile of road, and
-/// within a lot, which is levelled there
+/// under a building, which is levelled there
 const STEEPEST_ROAD: u16 = 8;
 const STEEPEST_LOT: u16 = 16;
 /// Plants this near to a road or a lot are cleared too, in voxels
@@ -71,16 +70,16 @@ impl CitySize {
     /// How many blocks there are along x and along y.
     fn blocks(self) -> (i32, i32) {
         match self {
-            CitySize::Village => (2, 3),
-            CitySize::Town => (4, 5),
-            CitySize::City => (7, 9),
+            CitySize::Village => (2, 2),
+            CitySize::Town => (4, 4),
+            CitySize::City => (7, 7),
         }
     }
 
     /// How many tiles it covers along x and along y, with the roads round it.
     pub fn tiles(self) -> (i32, i32) {
         let (x, y) = self.blocks();
-        (x * PERIOD.0 + ROAD, y * PERIOD.1 + ROAD)
+        (x * PERIOD + ROAD, y * PERIOD + ROAD)
     }
 }
 
@@ -108,13 +107,85 @@ impl BuildingKind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Building {
     pub kind: BuildingKind,
-    /// The corner of its lot
+    /// The corner with the lowest x and y of the lots it reaches over
     pub at: TilePos,
+    pub shape: BuildingShape,
+    /// Quarter turns anticlockwise. Unturned, its front is towards -y.
+    pub turn: u8,
 }
 
 impl Building {
-    fn tiles(&self) -> impl Iterator<Item = TilePos> + use<> {
-        lot(self.at)
+    /// The tiles it stands on.
+    pub fn tiles(&self) -> impl Iterator<Item = TilePos> + use<> {
+        let at = self.at;
+        let lots = self.shape.lots(self.turn);
+        lots.flat_map(move |(x, y)| {
+            rect(TilePos { x: at.x + x * LOT_TILES, y: at.y + y * LOT_TILES }, LOT_TILES, LOT_TILES)
+        })
+    }
+
+    /// How many tiles it reaches over along x and along y.
+    pub fn size(&self) -> (i32, i32) {
+        let (w, h) = self.shape.size(self.turn);
+        (w * LOT_TILES, h * LOT_TILES)
+    }
+}
+
+/// Which lots a building stands on. Saved by number: only ever append.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[repr(u8)]
+pub enum BuildingShape {
+    /// One by one
+    Single,
+    /// Two by one, with its front along the road
+    Row,
+    /// Two by two
+    Square,
+    /// Two by two without the lot at the back: round the corner of a block.
+    /// Unturned that corner is towards -x and -y
+    Corner,
+}
+
+impl BuildingShape {
+    pub const ALL: [BuildingShape; 4] =
+        [BuildingShape::Single, BuildingShape::Row, BuildingShape::Square, BuildingShape::Corner];
+
+    /// How many lots it reaches over along x and along y.
+    fn size(self, turn: u8) -> (i32, i32) {
+        match self {
+            BuildingShape::Single => (1, 1),
+            BuildingShape::Row if turn.is_multiple_of(2) => (2, 1),
+            BuildingShape::Row => (1, 2),
+            BuildingShape::Square | BuildingShape::Corner => (2, 2),
+        }
+    }
+
+    /// The lots it stands on, from its own corner.
+    fn lots(self, turn: u8) -> impl Iterator<Item = (i32, i32)> + use<> {
+        let (w, h) = self.size(turn);
+        let gap = match turn % 4 {
+            0 => (1, 1),
+            1 => (0, 1),
+            2 => (0, 0),
+            _ => (1, 0),
+        };
+        let all = (0..h).flat_map(move |y| (0..w).map(move |x| (x, y)));
+        all.filter(move |l| self != BuildingShape::Corner || *l != gap)
+    }
+
+    /// How often it is chosen where all of them fit, against the others.
+    fn weight(self, kind: BuildingKind) -> u32 {
+        let [single, row, square, corner] = match kind {
+            BuildingKind::ResidentialLow => [5, 4, 1, 2],
+            BuildingKind::ResidentialHigh => [2, 4, 3, 4],
+            BuildingKind::Commercial => [2, 3, 4, 4],
+        };
+        match self {
+            BuildingShape::Single => single,
+            BuildingShape::Row => row,
+            BuildingShape::Square => square,
+            BuildingShape::Corner => corner,
+        }
     }
 }
 
@@ -141,10 +212,6 @@ fn rect(at: TilePos, w: i32, h: i32) -> impl Iterator<Item = TilePos> + use<> {
     (0..h).flat_map(move |y| (0..w).map(move |x| TilePos { x: at.x + x, y: at.y + y }))
 }
 
-fn lot(at: TilePos) -> impl Iterator<Item = TilePos> + use<> {
-    rect(at, LOT_TILES, LOT_TILES)
-}
-
 /// The corner of the area a city covers when its middle is at `at`.
 pub fn city_corner(at: TilePos, size: CitySize) -> TilePos {
     let (w, h) = size.tiles();
@@ -153,7 +220,7 @@ pub fn city_corner(at: TilePos, size: CitySize) -> TilePos {
 
 /// Lays out a city round `at`. Whatever would be in water, on a slope or on
 /// another city is left out, and so is what that cuts off from the rest.
-/// `None` if less than a quarter of the buildings are left.
+/// `None` if less than a quarter of the lots are left.
 pub(crate) fn plan(terrain: &Terrain, cities: &Cities, water: u16, at: TilePos, spec: &CitySpec) -> Option<CityPlan> {
     // Before any sums with it, as it may come from a stranger
     if !terrain.contains_cell(at.cell()) {
@@ -186,9 +253,9 @@ pub(crate) fn plan(terrain: &Terrain, cities: &Cities, water: u16, at: TilePos, 
 
     // Crossings by (i, j), and the stretches of road from each to the next
     let (bx, by) = spec.size.blocks();
-    let crossing = |i: i32, j: i32| TilePos { x: corner.x + i * PERIOD.0, y: corner.y + j * PERIOD.1 };
-    let along_x = |i, j| rect(TilePos { x: crossing(i, j).x + ROAD, ..crossing(i, j) }, PERIOD.0 - ROAD, ROAD);
-    let along_y = |i, j| rect(TilePos { y: crossing(i, j).y + ROAD, ..crossing(i, j) }, ROAD, PERIOD.1 - ROAD);
+    let crossing = |i: i32, j: i32| TilePos { x: corner.x + i * PERIOD, y: corner.y + j * PERIOD };
+    let along_x = |i, j| rect(TilePos { x: crossing(i, j).x + ROAD, ..crossing(i, j) }, PERIOD - ROAD, ROAD);
+    let along_y = |i, j| rect(TilePos { y: crossing(i, j).y + ROAD, ..crossing(i, j) }, ROAD, PERIOD - ROAD);
     let nodes: BTreeSet<(i32, i32)> = (0..=by)
         .flat_map(|j| (0..=bx).map(move |i| (i, j)))
         .filter(|(i, j)| drivable(Box::new(rect(crossing(*i, *j), ROAD, ROAD))))
@@ -224,32 +291,43 @@ pub(crate) fn plan(terrain: &Terrain, cities: &Cities, water: u16, at: TilePos, 
         }
     }
 
-    let mut rng = Rng::new(spec.seed as u64, 0xc17);
     let mut buildings = Vec::new();
-    for j in 0..by * BLOCK.1 {
-        for i in 0..bx * BLOCK.0 {
-            let (block_x, block_y) = (i / BLOCK.0, j / BLOCK.1);
-            let start = crossing(block_x, block_y);
-            let at =
-                TilePos { x: start.x + ROAD + i % BLOCK.0 * LOT_TILES, y: start.y + ROAD + j % BLOCK.1 * LOT_TILES };
-            // Drawn for lots that are left out too, so that those do not
-            // change what the others are
-            let kind = kind(&mut rng, (at.x - corner.x, w), (at.y - corner.y, h));
-            let road = (block_x, block_y + j % BLOCK.1);
-            if !city.contains(&road) || !xs.contains(&road) {
-                continue;
+    for j in 0..by {
+        for i in 0..bx {
+            let start = TilePos { x: crossing(i, j).x + ROAD, y: crossing(i, j).y + ROAD };
+            let mut lots = BTreeMap::new();
+            for y in 0..BLOCK {
+                for x in 0..BLOCK {
+                    let at = TilePos { x: start.x + x * LOT_TILES, y: start.y + y * LOT_TILES };
+                    let ground = rect(at, LOT_TILES, LOT_TILES).map(|t| free.get(&t).copied());
+                    if let Some(ground) = ground.collect::<Option<Vec<_>>>() {
+                        let low = ground.iter().map(|g| g.0).min().unwrap_or(0);
+                        lots.insert((x, y), (low, ground.iter().map(|g| g.1).max().unwrap_or(0)));
+                    }
+                }
             }
-            let Some(ground) = lot(at).map(|t| free.get(&t).copied()).collect::<Option<Vec<_>>>() else { continue };
-            let low = ground.iter().map(|g| g.0).min().unwrap_or(0);
-            let high = ground.iter().map(|g| g.1).max().unwrap_or(0);
-            // Half on a flat island and half on another, it is not level
-            if high - low <= STEEPEST_LOT {
-                buildings.push(Building { kind, at });
+            // Which of its sides have a road, by the turns that face them
+            let road = |stretches: &BTreeSet<_>, at| city.contains(&at) && stretches.contains(&at);
+            let roads = [road(&xs, (i, j)), road(&ys, (i + 1, j)), road(&xs, (i, j + 1)), road(&ys, (i, j))];
+            // Each block has its own, so that what one leaves out does not
+            // change the others
+            let mut rng = Rng::new(spec.seed as u64, 0xc17 + (j * 64 + i) as u64);
+            // Doubled, as it may be half a tile
+            let place = |middle: (i32, i32)| {
+                [(start.x - corner.x, middle.0, w), (start.y - corner.y, middle.1, h)]
+                    .map(|(block, m, across)| (2 * block + m * LOT_TILES - across) * 100 / across)
+            };
+            let usual = kind(place((BLOCK, BLOCK)), 0);
+            for (shape, turn, (x, y)) in fill(lots, roads, usual, &mut rng) {
+                let (across, deep) = shape.size(turn);
+                let kind = kind(place((2 * x + across, 2 * y + deep)), rng.range(-1200, 1200));
+                let at = TilePos { x: start.x + x * LOT_TILES, y: start.y + y * LOT_TILES };
+                buildings.push(Building { kind, at, shape, turn });
             }
         }
     }
-    let lots = bx * BLOCK.0 * by * BLOCK.1;
-    if (buildings.len() as i32) < lots / 4 {
+    let built: i32 = buildings.iter().map(|b| b.shape.lots(b.turn).count() as i32).sum();
+    if built < bx * by * BLOCK * BLOCK / 4 {
         return None;
     }
 
@@ -260,15 +338,59 @@ pub(crate) fn plan(terrain: &Terrain, cities: &Cities, water: u16, at: TilePos, 
 }
 
 /// Shops in the middle, then flats, then houses, with some of each strayed
-/// into the next. `x` and `y` are a lot's place and how far that goes.
-fn kind(rng: &mut Rng, x: (i32, i32), y: (i32, i32)) -> BuildingKind {
-    // From the middle to the edge is 100
-    let off = |(at, across): (i32, i32)| (2 * at + LOT_TILES - across) * 100 / across;
-    let far = off(x).pow(2) + off(y).pow(2) + rng.range(-1200, 1200);
-    match far {
+/// into the next. `place` goes from 0 in the middle to 100 at the edge.
+fn kind(place: [i32; 2], stray: i32) -> BuildingKind {
+    match place[0].pow(2) + place[1].pow(2) + stray {
         ..1100 => BuildingKind::Commercial,
         1100..4500 => BuildingKind::ResidentialHigh,
         _ => BuildingKind::ResidentialLow,
+    }
+}
+
+/// Fills a block with buildings, each with its front at a road, until no more
+/// fit. A lot in the middle that is left over stays green. `lots` are the ones
+/// that can be built on, with their lowest and highest column.
+fn fill(
+    mut lots: BTreeMap<(i32, i32), (u16, u16)>,
+    roads: [bool; 4],
+    kind: BuildingKind,
+    rng: &mut Rng,
+) -> Vec<(BuildingShape, u8, (i32, i32))> {
+    let mut out = Vec::new();
+    loop {
+        let fits = |shape: BuildingShape, turn: u8, (x, y): (i32, i32)| {
+            let (w, h) = shape.size(turn);
+            let sides = [y == 0, x + w == BLOCK, y + h == BLOCK, x == 0];
+            // A corner has two fronts, and goes round the corner of the block
+            let fronts = if shape == BuildingShape::Corner { vec![turn, (turn + 3) % 4] } else { vec![turn] };
+            let own = shape.lots(turn).map(|(i, j)| lots.get(&(x + i, y + j)));
+            let Some(own) = own.collect::<Option<Vec<_>>>() else { return false };
+            let low = own.iter().map(|g| g.0).min().unwrap_or(0);
+            let high = own.iter().map(|g| g.1).max().unwrap_or(0);
+            // Half on a flat island and half on another, it is not level
+            fronts.iter().all(|f| sides[*f as usize] && roads[*f as usize]) && high - low <= STEEPEST_LOT
+        };
+        let ways = |shape| {
+            let all = (0..4).flat_map(|t| (0..BLOCK * BLOCK).map(move |i| (t, (i % BLOCK, i / BLOCK))));
+            all.filter(|(t, at)| fits(shape, *t, *at)).collect::<Vec<_>>()
+        };
+        let choices = BuildingShape::ALL.map(|s| (s, ways(s), s.weight(kind)));
+        let whole: u32 = choices.iter().filter(|c| !c.1.is_empty()).map(|c| c.2).sum();
+        if whole == 0 {
+            return out;
+        }
+        let mut pick = rng.below(whole);
+        for (shape, ways, weight) in choices.into_iter().filter(|c| !c.1.is_empty()) {
+            if pick < weight {
+                let (turn, (x, y)) = ways[rng.below(ways.len() as u32) as usize];
+                shape.lots(turn).for_each(|(i, j)| {
+                    lots.remove(&(x + i, y + j));
+                });
+                out.push((shape, turn, (x, y)));
+                break;
+            }
+            pick -= weight;
+        }
     }
 }
 
@@ -341,8 +463,8 @@ pub(crate) fn build(terrain: &mut Terrain, plan: &CityPlan) -> Vec<CellPos> {
 pub(crate) fn sound(city: &City, terrain: &Terrain) -> bool {
     let inside = |t: TilePos| terrain.cell(t.cell()).is_some();
     let (x, y) = city.spec.size.blocks();
-    city.buildings.len() as i32 <= x * y * BLOCK.0 * BLOCK.1
+    city.buildings.len() as i32 <= x * y * BLOCK * BLOCK
         && terrain.contains_cell(city.at.cell())
         // The corner first, as the sums for the others might not go well
-        && city.buildings.iter().all(|b| inside(b.at) && b.tiles().all(inside))
+        && city.buildings.iter().all(|b| b.turn < 4 && inside(b.at) && b.tiles().all(inside))
 }

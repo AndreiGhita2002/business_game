@@ -148,7 +148,9 @@ cactus altogether and turned snowy pines green. Their shadows still use them.
 
 `PlaceCity` sends a tile and a `CitySpec` (size, seed), and every machine lays out
 the same city. For now that is a grid: roads two tiles wide round blocks of three by
-two lots, and a lot is two by two tiles. Shops are in the middle, then flats, then
+three lots, and a lot is two by two tiles. A building is one lot, two in a row, two
+by two, or three round a corner, and is turned so that its front is at a road. A
+lot in the middle that nothing took stays green. Shops are in the middle, then flats, then
 houses. What would be in water, on a steep slope or on another city is left out,
 along with whatever that cuts off. If less than a quarter is left, it is refused.
 
@@ -157,9 +159,10 @@ along with whatever that cuts off. If less than a quarter is left, it is refused
   bumps are only for show: the renderer puts each building on the ground it finds.
   On other islands lots are levelled, and tiles that are too steep are left out.
 - **Roads are a ground material**, so they need no meshes, and follow the ground.
-- **Buildings are stored by kind** and drawn as `residential.low`,
-  `residential.high` and `commercial` from `content/models`. Those are plain
-  boxes until there are real models.
+- **Buildings are stored by kind, shape and turn** and drawn with a model from
+  `content/models` for each kind and shape, such as `commercial.corner`. Unturned,
+  a model's front is towards -y, and a corner's other front towards -x. They are
+  plain boxes until there are real models.
 
 ### Build grid
 

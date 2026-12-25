@@ -47,11 +47,9 @@ fn a_city_has_paved_roads_and_nothing_growing_on_it() {
         let mut used: BTreeSet<TilePos> = plan.roads.iter().copied().collect();
         assert_eq!(used.len(), plan.roads.len(), "no road twice");
         for b in built {
-            for (x, y) in columns(b.at, LOT_TILES).step_by(TILE_SIZE as usize) {
-                used.insert(TilePos::of(x, y));
-            }
+            used.extend(b.tiles());
         }
-        let lots = (LOT_TILES * LOT_TILES) as usize * built.len();
+        let lots = built.iter().map(|b| b.tiles().count()).sum::<usize>();
         assert_eq!(used.len(), plan.roads.len() + lots, "nothing on top of anything else");
         for (c, cell) in terrain.land() {
             assert_eq!(cell.hash(), cell.rehash());
@@ -72,16 +70,17 @@ fn in_the_hills_lots_are_levelled_and_steep_ones_left_out() {
     let spots = spots.map(|(x, y)| TilePos { x: middle.x + x, y: middle.y + y });
     let lots = |at| t.sim.plan_city(at, &city(CitySize::Town)).map_or(0, |p| p.buildings.len());
     let at = spots.max_by_key(|at| lots(*at)).unwrap();
-    assert!((30..120).contains(&lots(at)), "{}", lots(at));
+    assert!((20..100).contains(&lots(at)), "{}", lots(at));
     place(&mut t, at, city(CitySize::Town)).unwrap();
     for b in &t.sim.cities().iter().next().unwrap().1.buildings {
-        let heights: BTreeSet<u16> = columns(b.at, LOT_TILES).map(|(x, y)| t.sim.terrain().height(x, y)).collect();
+        let heights: BTreeSet<u16> =
+            b.tiles().flat_map(|t| columns(t, 1)).map(|(x, y)| t.sim.terrain().height(x, y)).collect();
         assert_eq!(heights.len(), 1);
     }
 }
 
 #[test]
-fn roads_all_hang_together_and_every_building_is_at_one() {
+fn roads_all_hang_together_and_every_building_faces_one() {
     // Over the coast, where much of it is left out
     let (t, at) = island();
     let mut trimmed = 0;
@@ -100,11 +99,31 @@ fn roads_all_hang_together_and_every_building_is_at_one() {
         assert!(left.is_empty());
         let roads: BTreeSet<TilePos> = plan.roads.iter().copied().collect();
         for b in &plan.buildings {
-            let edge = columns(b.at, LOT_TILES).map(|(x, y)| TilePos::of(x, y));
-            assert!(edge.flat_map(|t| beside(&t)).any(|t| roads.contains(&t)));
+            // All along its front, whichever way that is
+            let ((w, h), at) = (b.size(), b.at);
+            let front: Vec<(i32, i32)> = match b.turn {
+                0 => (0..w).map(|i| (i, -1)).collect(),
+                1 => (0..h).map(|i| (w, i)).collect(),
+                2 => (0..w).map(|i| (i, h)).collect(),
+                _ => (0..h).map(|i| (-1, i)).collect(),
+            };
+            assert!(front.iter().all(|(x, y)| roads.contains(&TilePos { x: at.x + x, y: at.y + y })), "{b:?}");
         }
     }
     assert!(trimmed > 0);
+}
+
+#[test]
+fn there_are_buildings_of_every_kind_in_every_shape() {
+    let (t, at) = island();
+    let plan = t.sim.plan_city(at, &city(CitySize::City)).unwrap();
+    for kind in BuildingKind::ALL {
+        for shape in BuildingShape::ALL {
+            assert!(plan.buildings.iter().any(|b| (b.kind, b.shape) == (kind, shape)), "{kind:?} {shape:?}");
+        }
+    }
+    let lots: usize = plan.buildings.iter().map(|b| b.tiles().count()).sum::<usize>() / 4;
+    assert!(lots >= 7 * 7 * 8, "only the middle of a block may stay empty: {lots}");
 }
 
 #[test]
