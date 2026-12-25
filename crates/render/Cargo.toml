@@ -8,9 +8,14 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+sim.workspace = true
+content.workspace = true
+voxel.workspace = true
+web-time.workspace = true
 wgpu.workspace = true
-egui.workspace = true
-egui-wgpu.workspace = true
 glam.workspace = true
 bytemuck.workspace = true
 log.workspace = true
+
+[dev-dependencies]
+pollster.workspace = true

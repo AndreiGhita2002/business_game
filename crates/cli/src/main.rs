@@ -1,6 +1,7 @@
 //! `bg`: runs the game without a window.
 
 mod map;
+mod screenshot;
 
 use std::path::PathBuf;
 
@@ -27,6 +28,8 @@ enum What {
         step: i32,
         out: PathBuf,
     },
+    /// Draws the world as the game does
+    Screenshot(screenshot::Args),
 }
 
 fn main() {
@@ -38,6 +41,7 @@ fn main() {
 
 fn run(what: What) -> Result<(), String> {
     match what {
+        What::Screenshot(args) => screenshot::run(&args),
         What::Map { seed, sampler: false, step, out } => {
             let (w, h, rgb) = map::draw(&sim::Simulation::new(&sim::WorldSettings::new(seed)), step.max(1));
             map::write_png(&out, w, h, &rgb)

@@ -13,5 +13,11 @@ path = "src/main.rs"
 
 [dependencies]
 sim.workspace = true
+session.workspace = true
+content.workspace = true
+render.workspace = true
+wgpu.workspace = true
+glam.workspace = true
+pollster.workspace = true
 clap = { version = "4", features = ["derive"] }
 png = "0.18"

@@ -435,8 +435,14 @@ name = "cli"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "content",
+ "glam",
  "png",
+ "pollster",
+ "render",
+ "session",
  "sim",
+ "wgpu",
 ]
 
 [[package]]
@@ -2141,10 +2147,13 @@ name = "render"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
- "egui",
- "egui-wgpu",
+ "content",
  "glam",
  "log",
+ "pollster",
+ "sim",
+ "voxel",
+ "web-time",
  "wgpu",
 ]
 

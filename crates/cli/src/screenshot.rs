@@ -1,0 +1,152 @@
+//! `bg screenshot`: the world as the game draws it, without a window.
+
+use std::path::PathBuf;
+use std::time::Instant;
+
+use content::Materials;
+use glam::{Quat, Vec2, Vec3};
+use render::{CAPTURE, Camera, Frame, Gpu, Look, ModelStore, Placed, Renderer, capture, number, vehicles};
+use sim::*;
+
+#[derive(clap::Args)]
+pub struct Args {
+    /// A saved game to draw, instead of a new world
+    #[arg(long)]
+    save: Option<PathBuf>,
+    #[arg(long, default_value_t = 1)]
+    seed: u64,
+    #[arg(long)]
+    biome: Option<String>,
+    #[arg(long)]
+    elevation: Option<String>,
+    /// Where the camera is, from the middle of the first island: x,y,z
+    #[arg(long, value_parser = triple, default_value = "-420,-420,330", allow_hyphen_values = true)]
+    from: Vec3,
+    /// What it looks at, from there too
+    #[arg(long, value_parser = triple, default_value = "0,0,40", allow_hyphen_values = true)]
+    at: Vec3,
+    /// Take the heights in --from and --at as above the ground there
+    #[arg(long)]
+    above_ground: bool,
+    #[arg(long, default_value_t = 1600)]
+    width: u32,
+    #[arg(long, default_value_t = 900)]
+    height: u32,
+    /// Degrees over the horizon
+    #[arg(long, default_value_t = 38.0, allow_hyphen_values = true)]
+    sun: f32,
+    /// Degrees round from east
+    #[arg(long, default_value_t = 215.0, allow_hyphen_values = true)]
+    sun_from: f32,
+    #[arg(long, default_value_t = 0.45)]
+    clouds: f32,
+    /// Strength of the wind, in voxels a second. The game's own if left out.
+    #[arg(long)]
+    wind: Option<f32>,
+    /// Seconds into the animation
+    #[arg(long, default_value_t = 10.0)]
+    time: f32,
+    /// Put a house and some cars in the middle
+    #[arg(long)]
+    props: bool,
+    /// Draw this many frames first, and say how long they took
+    #[arg(long, default_value_t = 0)]
+    bench: u32,
+    out: PathBuf,
+}
+
+fn triple(text: &str) -> Result<Vec3, String> {
+    let n: Vec<f32> = text.split(',').map(|v| v.trim().parse().map_err(|_| format!("{v} is no number"))).collect::<Result<_, _>>()?;
+    <[f32; 3]>::try_from(n).map(Vec3::from).map_err(|_| "three numbers, like 10,-20,30".into())
+}
+
+/// Finds a variant by its name in the code, whatever the case.
+pub fn named<T: Copy + std::fmt::Debug>(all: &[T], name: &str) -> Result<T, String> {
+    all.iter()
+        .find(|v| format!("{v:?}").eq_ignore_ascii_case(name))
+        .copied()
+        .ok_or_else(|| format!("there is no {name}, only {all:?}"))
+}
+
+pub fn run(args: &Args) -> Result<(), String> {
+    let sim = match &args.save {
+        Some(path) => {
+            let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+            sim::load(&bytes).map_err(|e| format!("{e:?}"))?.0
+        }
+        None => {
+            let mut spec = IslandSpec::random(args.seed);
+            if let Some(b) = &args.biome {
+                spec.biome = named(&Biome::ALL, b)?;
+            }
+            if let Some(e) = &args.elevation {
+                spec.elevation = named(&Elevation::ALL, e)?;
+            }
+            Simulation::new(&WorldSettings { first_island: Some(spec), ..WorldSettings::ocean(args.seed) })
+        }
+    };
+    let terrain = sim.terrain();
+    let cells: Vec<CellPos> = terrain.land().map(|(c, _)| c).take(4).collect();
+    let middle = cells.iter().map(|c| Vec2::new(c.x as f32 + 0.5, c.y as f32 + 0.5)).sum::<Vec2>() / cells.len().max(1) as f32
+        * CELL_SIZE as f32;
+    let ground = |p: Vec2| terrain.height(p.x as i32, p.y as i32).max(sim.water_level()) as f32;
+    let place = |v: Vec3| {
+        let p = middle + v.truncate();
+        p.extend(v.z + if args.above_ground { ground(p) } else { 0.0 })
+    };
+    let camera = Camera::looking_at(place(args.from), place(args.at));
+
+    let instance = Gpu::instance();
+    let (_, gpu) = pollster::block_on(Gpu::request(&instance, None))?;
+    let start = Instant::now();
+    let mut renderer = Renderer::new(&gpu, CAPTURE, &Materials::built_in(), terrain);
+    let setup = start.elapsed();
+    let mut models = vehicles(&sim, &renderer.models, 0.0);
+    if args.props {
+        models.extend(props(&renderer.models, middle, ground));
+    }
+    let wind = sim.wind(Fixed::int(middle.x as i64), Fixed::int(middle.y as i64));
+    let mut wind = Vec2::new(number(wind.x), number(wind.y));
+    if let Some(strength) = args.wind {
+        wind = wind.normalize_or(Vec2::X) * strength;
+    }
+    let frame = Frame {
+        camera,
+        look: Look { sun_elevation: args.sun, sun_azimuth: args.sun_from, cloud_cover: args.clouds, ..Look::default() },
+        time: args.time,
+        wind,
+        drift: wind * args.time,
+        water_level: sim.water_level(),
+        models: &models,
+        highlight: None,
+        grid: false,
+        mesh_budget: f32::INFINITY,
+    };
+    let size = [args.width, args.height];
+    let mut draw = |frame: &Frame| capture(&gpu, size, |view| renderer.draw(&gpu, terrain, view, size, frame));
+    let start = Instant::now();
+    let rgb = draw(&frame);
+    eprintln!("set up in {setup:.0?}, first frame in {:.0?}", start.elapsed());
+    if args.bench > 0 {
+        let start = Instant::now();
+        (0..args.bench).for_each(|_| drop(draw(&frame)));
+        // Reading the picture back is in there too, so this is an upper bound
+        eprintln!("{:.2} ms a frame", start.elapsed().as_secs_f64() * 1000.0 / args.bench as f64);
+    }
+    eprintln!("{:?}", renderer.stats);
+    crate::map::write_png(&args.out, size[0], size[1], &rgb)
+}
+
+fn props(models: &ModelStore, middle: Vec2, ground: impl Fn(Vec2) -> f32) -> Vec<(render::ModelId, Placed)> {
+    let mut out = Vec::new();
+    let at = |x: f32, y: f32| {
+        let p = middle + Vec2::new(x, y);
+        p.extend(ground(p))
+    };
+    for (i, name) in ["car.blue", "car.red", "car.yellow"].iter().enumerate() {
+        let turn = Quat::from_rotation_z(0.5 * i as f32);
+        out.extend(models.place_car(name, at(-24.0 + 14.0 * i as f32, -16.0), turn, 0.0));
+    }
+    out.push((models.named("house")[0], models.place(models.named("house")[0], at(0.0, 6.0), Quat::IDENTITY, 0.0)));
+    out
+}
