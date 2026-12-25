@@ -58,11 +58,13 @@ fn surface(in: Seen, soften: f32) -> vec4<f32> {
     var albedo = m.colour * (1.0 + differ);
 
     var n = in.normal;
+    var slope_light = 0.0;
     if soften > 0.0 {
         // A slope is a staircase of flat faces, all lit the same. Leaning each
         // towards the slope it is part of brings the shape of the land out.
         let land = land_normal(in.place.xy, size);
         n = normalize(mix(n, land, mix(soften, 0.92, smoothstep(0.7, 2.5, size))));
+        slope_light = max(dot(land, g.sun.xyz), 0.0) * 0.72;
         // Broad patches, so that a meadow is not one flat green
         let patches = textureSampleLevel(noise_volume, smooth_sampler, vec3<f32>(in.place.xy / 420.0, 0.3), 0.0).r;
         albedo *= 0.88 + 0.24 * patches;
@@ -70,7 +72,7 @@ fn surface(in: Seen, soften: f32) -> vec4<f32> {
         let wet = 1.0 - smoothstep(0.2, 2.2, in.place.z - g.world.z);
         albedo *= 1.0 - 0.38 * wet;
     }
-    var c = lit(m, albedo, in.place, in.normal, n, openness(in.shade), size, soften * 1.5);
+    var c = lit(m, albedo, in.place, in.normal, n, openness(in.shade), size, slope_light);
     if g.options.w != 0u && soften > 0.0 && in.detail.y == 4u {
         let q = abs(fract(in.place.xy / 8.0 + 0.5) - 0.5) * 8.0;
         c = mix(c, vec3<f32>(1.0), 0.45 * (1.0 - smoothstep(0.1, 0.1 + size, min(q.x, q.y))));

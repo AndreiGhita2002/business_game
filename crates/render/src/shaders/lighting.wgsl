@@ -77,7 +77,7 @@ fn ambient(n: vec3<f32>) -> vec3<f32> {
     return mix(below, above, n.z * 0.5 + 0.5);
 }
 
-fn lit(m: Material, albedo: vec3<f32>, p: vec3<f32>, face: vec3<f32>, n: vec3<f32>, open: f32, size: f32, slope: f32) -> vec3<f32> {
+fn lit(m: Material, albedo: vec3<f32>, p: vec3<f32>, face: vec3<f32>, n: vec3<f32>, open: f32, size: f32, slope_light: f32) -> vec3<f32> {
     let v = normalize(g.camera.xyz - p);
     let l = g.sun.xyz;
     let f0 = mix(vec3<f32>(m.reflectance), albedo, m.metal);
@@ -94,9 +94,10 @@ fn lit(m: Material, albedo: vec3<f32>, p: vec3<f32>, face: vec3<f32>, n: vec3<f3
     c += mix(ambient(mirrored), sky(mirrored), smoothness) * fresnel * open;
 
     // A face turned from the sun gets none, except that the side of a step on a
-    // sunny slope is lit as the slope is, or every step would be a dark dot
+    // sunny slope gets most of what the slope does, or every step would be a
+    // dark dot
     let faces_sun = clamp(dot(face, l) * 6.0, 0.0, 1.0);
-    let n_l = max(dot(n, l), 0.0) * mix(faces_sun, 1.0, slope);
+    let n_l = max(max(dot(n, l), 0.0) * faces_sun, slope_light);
     if n_l > 0.0 {
         let sun = sunlight(p, face, size) * n_l * mix(1.0, open, 0.35);
         if sun > 0.0 {
