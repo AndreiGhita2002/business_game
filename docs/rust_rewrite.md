@@ -1,10 +1,11 @@
 # Rust rewrite
 
 The design for rewriting Business Game in Rust with wgpu, and the order to do it
-in. Status: **draft, waiting for Iulia's review**. No Rust code exists yet.
+in. Status: **phases 0 to 3 and 5 are done**. Phase 4 waits for Iulia's opinion of
+the look, and phase 6 for the merge. What came of it is in [Results](#results).
 
-Items marked *(proposed)* are choices made while writing this that have not been
-discussed yet. The open questions are at the end.
+Items marked *(proposed)* were choices made while writing this. All of them were
+built as proposed. The open questions are at the end.
 
 ## Goals
 
@@ -264,7 +265,7 @@ One tool, `bg`, using the same simulation, content and session code as the game.
 | `bg serve` | Later: hosts a multiplayer game |
 
 ```bash
-bg sweep --scenario scenarios/first_island.ron --seeds 1..500 --years 10 --out results.csv
+bg sweep scenarios/first_island.ron --seeds 1..500 --seconds 600 --out results.csv
 ```
 
 - **Scenarios** are data files: world settings, starting commands, scripted
@@ -380,13 +381,37 @@ Gameplay starts after this: economy, roads, goods and sail boats.
 | egui, wgpu and winit versions drift apart | Upgrade them together, only between phases |
 | The look takes longer than planned | Phases 2 and 3 do not depend on it |
 
+## Results
+
+Measured on 2026-12-25 on an M4 Max.
+
+| What | Result |
+|---|---|
+| A frame, native | 4.3 ms at 2422 x 1816 |
+| A frame, browser | 1.7 ms of processor time. The GPU was done 14 ms after being asked, at 2048 x 1536 |
+| Browser memory | 28 MB of WebAssembly memory with one island, 40 MB with eleven. GPU memory is not measured |
+| The web program | 5 MB |
+| Growing an island | About 75 ms, in one go, so placing one drops a few frames |
+| A tick with 10,000 vehicles | 0.013 ms |
+| 500 seeds, a minute of game each | 3.2 s |
+
+The browser's GPU time was taken in a pane that was mostly throttled, where a GPU
+slows its clock, so it is an upper guess. It needs measuring again on an ordinary
+laptop, which will be a good deal slower than this machine.
+
+**Settled:** build tiles stay at 8 voxels and cells at 256.
+
+**Left out from C++:** attaching one model to another by a pair of connector
+voxels. In the model tool, a part hangs on another part instead.
+
+**Changed from the plan:** the sea is worked out per pixel in the same pass as the
+sky and fog, instead of being a mesh. Shadow rays start a little above the
+ground, as otherwise every step of a slope shades the next.
+
 ## Open questions
 
-1. **Tile size.** 8 voxels is a starting guess, to be settled in phase 1.
-2. **Cell size.** With full-size cars, a 256-voxel cell is only 32 cars long.
-   Cells may need to be 384 or 512 voxels. Also settled in phase 1.
-3. **Changing terrain.** Should players be able to raise and lower land freely,
+1. **Changing terrain.** Should players be able to raise and lower land freely,
    or only level it by building? Free editing is possible but makes joining a
    game slower, as edited cells have to be sent whole.
-4. **Multiplayer style.** Separate competing companies, one shared company, or
+2. **Multiplayer style.** Separate competing companies, one shared company, or
    both? The design allows both, but it affects the first gameplay systems.

@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "web",
+      "runtimeExecutable": "uv",
+      "runtimeArgs": ["run", "python", "-m", "http.server", "8080", "--bind", "127.0.0.1", "--directory", "crates/app/dist"],
+      "port": 8080
+    }
+  ]
+}
