@@ -184,7 +184,7 @@ pub fn island_footprint(spec: &IslandSpec) -> Footprint {
 pub fn centred_cell(terrain: &Terrain, spec: &IslandSpec) -> Option<CellPos> {
     let f = island_footprint(spec);
     let (w, h) = terrain.cells();
-    (f.width <= w && f.height <= h).then(|| CellPos { x: (w - f.width) / 2, y: (h - f.height) / 2 })
+    (f.width <= w && f.height <= h).then_some(CellPos { x: (w - f.width) / 2, y: (h - f.height) / 2 })
 }
 
 /// The cells an island would cover with the corner of its footprint at `at`.

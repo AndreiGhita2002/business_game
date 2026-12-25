@@ -87,7 +87,7 @@ impl VoxelModel {
 
     fn index(&self, p: [i32; 3]) -> Option<usize> {
         let inside = (0..3).all(|a| (0..self.size[a]).contains(&p[a]));
-        inside.then(|| (p[0] + self.size[0] * (p[1] + self.size[1] * p[2])) as usize)
+        if inside { Some((p[0] + self.size[0] * (p[1] + self.size[1] * p[2])) as usize) } else { None }
     }
 
     /// Air outside.
