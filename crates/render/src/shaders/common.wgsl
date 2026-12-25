@@ -16,7 +16,7 @@ struct Globals {
     fog: vec4<f32>,           // where it starts, density, exposure
     options: vec4<u32>,       // shadow steps view, clouds on, highlighted cells, grid
     highlight: vec4<f32>,     // colour, strength
-    cells: array<vec4<f32>, 4>, // corner of each highlighted cell
+    cells: array<vec4<f32>, 36>, // corner of each highlighted cell
 }
 
 const PI: f32 = 3.14159265;

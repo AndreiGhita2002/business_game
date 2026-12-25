@@ -8,6 +8,11 @@ struct GroundHit {
     on_top: bool,
 }
 
+// Only land is ever written to the texture. The rest is still 0.
+fn ground_height(at: vec2<i32>, level: i32) -> f32 {
+    return f32(max(textureLoad(ground_heights, at, level).x, SEA_FLOOR));
+}
+
 fn march(origin: vec3<f32>, direction: vec3<f32>, reach: f32, most_steps: i32) -> GroundHit {
     let nothing = GroundHit(-1.0, vec2<i32>(0), false);
     let d = select(direction, vec3<f32>(1e-7), abs(direction) < vec3<f32>(1e-7));
@@ -28,7 +33,7 @@ fn march(origin: vec3<f32>, direction: vec3<f32>, reach: f32, most_steps: i32) -
         let at = clamp(vec2<i32>(p.xy + sign(d.xy) * 1e-3), vec2<i32>(0), size - 1);
         let shift = vec2<u32>(u32(level));
         let c = at >> shift;
-        let top = f32(textureLoad(ground_heights, c, level).x);
+        let top = ground_height(c, level);
 
         let next = vec2<f32>((c + select(vec2<i32>(0), vec2<i32>(1), d.xy > vec2<f32>(0.0))) << shift);
         let leave = (next - origin.xy) * inverse.xy;

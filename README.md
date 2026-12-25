@@ -6,7 +6,8 @@ in the browser.
 
 It is being rewritten from C++ to Rust, with [wgpu](https://wgpu.rs) and
 [egui](https://www.egui.rs). The engine, the simulation, the interface and the
-model tool work. The business part comes next. The old game is in `cpp/`.
+model tool work. The business part comes next. The old game is in
+the git history, up to commit `5d89201`.
 
 ![A forest by the sea](./readme_res/forest.jpg)
 ![A desert island](./readme_res/desert.jpg)

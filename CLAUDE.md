@@ -5,8 +5,8 @@ Guidance for Claude Code when working in this repository.
 Business Game is a work-in-progress tycoon game in a voxel world, inspired by
 OpenTTD. It is written in Rust with plain wgpu and egui, and runs natively and in
 the browser (WebGPU only). [docs/rust_rewrite.md](docs/rust_rewrite.md) holds the
-design and the reasons for it. The old C++ game is in `cpp/`, for reference only:
-do not build or change it.
+design and the reasons for it. The old C++ game is in the git history: its last commit
+is `5d89201`.
 
 ## Commands
 
@@ -71,7 +71,8 @@ It has to give the same result on every machine, or multiplayer breaks.
   assume that a command worked: it waits for the event. Test with the
   Developer window's delay.
 - Selection, camera and open windows are not part of the simulation.
-- One voxel is one unit everywhere. A cell is 256 x 256, a build tile 8 x 8.
+- One voxel is one unit everywhere. A cell is 256 x 256, a build tile 8 x 8, and
+  the world 32 x 32 cells, the most a WebGPU texture allows for.
 - Colours, spacing and fonts of the interface live in `crates/app/src/theme.rs`.
 - wgpu, winit and egui are upgraded together: egui decides the versions.
 

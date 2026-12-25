@@ -2,7 +2,7 @@
 
 use glam::Vec3;
 use render::{Gpu, heights_source, read_back};
-use sim::{Rng, Simulation, WorldSettings};
+use sim::{CELL_SIZE, Rng, Simulation, WorldSettings};
 use voxel::{HeightMap, LEVELS};
 use wgpu::util::DeviceExt;
 
@@ -15,13 +15,16 @@ fn the_shader_hits_what_the_processor_hits() {
         eprintln!("skipped: there is no GPU here");
         return;
     };
-    let sim = Simulation::new(&WorldSettings { cells: (4, 4), ..WorldSettings::new(11) });
+    // The middle of a full-sized world, where numbers are large and all but
+    // the island is left unwritten, as in the game
+    let sim = Simulation::new(&WorldSettings::new(11));
+    let corner = (sim.terrain().size().0 / 2 - 512) as f32;
     let map = HeightMap::new(sim.terrain());
     let mut rng = Rng::new(9, 9);
     let mut number = |low: f32, high: f32| low + (high - low) * (rng.next_u32() as f32 / u32::MAX as f32);
     let rays: Vec<[[f32; 4]; 2]> = (0..RAYS)
         .map(|_| {
-            let o = [number(-40.0, 1060.0), number(-40.0, 1060.0), number(5.0, 130.0), 0.0];
+            let o = [corner + number(-40.0, 1060.0), corner + number(-40.0, 1060.0), number(5.0, 130.0), 0.0];
             let d = Vec3::new(number(-1.0, 1.0), number(-1.0, 1.0), number(-0.6, 0.6)).normalize();
             [o, d.extend(0.0).to_array()]
         })
@@ -50,13 +53,14 @@ fn the_shader_hits_what_the_processor_hits() {
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
     });
-    for l in 0..LEVELS {
-        let (w, h) = (w as u32 >> l, h as u32 >> l);
+    for (c, l) in sim.terrain().land().flat_map(|(c, _)| (0..LEVELS).map(move |l| (c, l))) {
+        let size = CELL_SIZE as u32 >> l;
+        let origin = wgpu::Origin3d { x: c.x as u32 * size, y: c.y as u32 * size, z: 0 };
         gpu.queue.write_texture(
-            wgpu::TexelCopyTextureInfo { mip_level: l as u32, ..texture.as_image_copy() },
-            bytemuck::cast_slice(map.level(l)),
-            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 2), rows_per_image: None },
-            wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            wgpu::TexelCopyTextureInfo { mip_level: l as u32, origin, ..texture.as_image_copy() },
+            bytemuck::cast_slice(map.level(c, l).unwrap()),
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(size * 2), rows_per_image: None },
+            wgpu::Extent3d { width: size, height: size, depth_or_array_layers: 1 },
         );
     }
     let input = d.create_buffer_init(&wgpu::util::BufferInitDescriptor {

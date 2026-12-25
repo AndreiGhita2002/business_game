@@ -15,7 +15,9 @@ pub const MAX_HEIGHT: u16 = 400;
 pub const SEA_FLOOR: u16 = 4;
 /// Voxels below this height are under water.
 pub const DEFAULT_WATER_LEVEL: u16 = 24;
-pub const DEFAULT_WORLD_CELLS: i32 = 10;
+/// As large as it goes: sea with nothing in it takes no time, and hardly any
+/// memory outside the GPU. The limit is how wide a WebGPU texture may be.
+pub const DEFAULT_WORLD_CELLS: i32 = 32;
 pub const MAX_WORLD_CELLS: i32 = 32;
 
 /// What the top of a column is made of. Saved by number: only ever append.

@@ -6,14 +6,16 @@ pub const LEVELS: usize = 9;
 const _: () = assert!(CELL_SIZE == 1 << (LEVELS - 1));
 
 /// The whole world's heights, and above them the tallest of every 2 by 2, 4 by
-/// 4 and so on, which lets a ray step over whole valleys at once.
+/// 4 and so on, which lets a ray step over whole valleys at once. Open sea takes
+/// no room: it is all [`SEA_FLOOR`].
 ///
 /// `march()` in `heights.wgsl` is [`HeightMap::cast`] line for line, and a
 /// test runs them against each other. Change the two together.
 pub struct HeightMap {
     width: i32,
     height: i32,
-    levels: [Vec<u16>; LEVELS],
+    /// Every level of every cell of land
+    cells: Vec<Option<Box<[Vec<u16>; LEVELS]>>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -28,8 +30,8 @@ pub struct Hit {
 impl HeightMap {
     pub fn new(terrain: &Terrain) -> HeightMap {
         let (width, height) = terrain.size();
-        let levels = std::array::from_fn(|l| vec![SEA_FLOOR; ((width >> l) * (height >> l)) as usize]);
-        let mut map = HeightMap { width, height, levels };
+        let (w, h) = terrain.cells();
+        let mut map = HeightMap { width, height, cells: vec![None; (w * h) as usize] };
         terrain.land().for_each(|(c, _)| map.update(terrain, c));
         map
     }
@@ -38,31 +40,35 @@ impl HeightMap {
         (self.width, self.height)
     }
 
-    /// Row by row.
-    pub fn level(&self, l: usize) -> &[u16] {
-        &self.levels[l]
+    /// One cell's part of a level, row by row. `None` for open sea.
+    pub fn level(&self, cell: CellPos, l: usize) -> Option<&[u16]> {
+        let at = (cell.y * self.width / CELL_SIZE + cell.x) as usize;
+        self.cells[at].as_ref().map(|levels| levels[l].as_slice())
+    }
+
+    /// A number of a level, counted from the corner of the world.
+    fn at(&self, level: usize, x: i32, y: i32) -> u16 {
+        // How many of them there are across a cell, as a power of two
+        let bits = LEVELS - 1 - level;
+        let inside = (1 << bits) - 1;
+        match self.level(CellPos { x: x >> bits, y: y >> bits }, level) {
+            Some(cell) => cell[(((y & inside) << bits) + (x & inside)) as usize],
+            None => SEA_FLOOR,
+        }
     }
 
     /// Takes one cell from the terrain again.
     pub fn update(&mut self, terrain: &Terrain, cell: CellPos) {
         let Some(land) = terrain.cell(cell) else { return };
-        let row = CELL_SIZE as usize;
-        for y in 0..row {
-            let to = (cell.y as usize * row + y) * self.width as usize + cell.x as usize * row;
-            self.levels[0][to..to + row].copy_from_slice(&land.heights()[y * row..][..row]);
-        }
+        let mut levels: [Vec<u16>; LEVELS] = Default::default();
+        levels[0] = land.heights().to_vec();
         for l in 1..LEVELS {
-            let (below, above) = self.levels.split_at_mut(l);
-            let (below, above) = (&below[l - 1], &mut above[0]);
-            let (from, w) = ((self.width >> (l - 1)) as usize, (self.width >> l) as usize);
             let size = (CELL_SIZE >> l) as usize;
-            for y in cell.y as usize * size..(cell.y as usize + 1) * size {
-                for x in cell.x as usize * size..(cell.x as usize + 1) * size {
-                    let i = y * 2 * from + x * 2;
-                    above[y * w + x] = below[i].max(below[i + 1]).max(below[i + from]).max(below[i + from + 1]);
-                }
-            }
+            let (below, from) = (&levels[l - 1], size * 2);
+            let four = |i: usize| below[i].max(below[i + 1]).max(below[i + from]).max(below[i + from + 1]);
+            levels[l] = (0..size * size).map(|i| four(i / size * 2 * from + i % size * 2)).collect();
         }
+        self.cells[(cell.y * self.width / CELL_SIZE + cell.x) as usize] = Some(Box::new(levels));
     }
 
     /// The first column a ray runs into, no further than `reach`. Outside the
@@ -90,7 +96,7 @@ impl HeightMap {
             let x = ((p.x + d.x.signum() * 1e-3) as i32).clamp(0, self.width - 1);
             let y = ((p.y + d.y.signum() * 1e-3) as i32).clamp(0, self.height - 1);
             let (cx, cy) = (x >> level, y >> level);
-            let top = self.levels[level][(cy * (self.width >> level) + cx) as usize] as f32;
+            let top = self.at(level, cx, cy) as f32;
 
             let next_x = ((cx + (d.x > 0.0) as i32) << level) as f32;
             let next_y = ((cy + (d.y > 0.0) as i32) << level) as f32;

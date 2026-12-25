@@ -54,12 +54,6 @@ impl Ground {
         let heights = HeightMap::new(terrain);
         let height_texture = make("heights", wgpu::TextureFormat::R16Uint, LEVELS);
         let material_texture = make("ground materials", wgpu::TextureFormat::R8Uint, 1);
-        for l in 0..LEVELS {
-            let size = [w as u32 >> l, h as u32 >> l];
-            write(gpu, &height_texture, l, [0, 0], size, bytemuck::cast_slice(heights.level(l)));
-        }
-        let bed = vec![sim::Material::SeaBed as u8 + 1; (w * h) as usize];
-        write(gpu, &material_texture, 0, [0, 0], [w as u32, h as u32], &bed);
         let mut ground = Ground { heights, height_texture, material_texture, pieces: BTreeMap::new() };
         terrain.land().for_each(|(c, _)| ground.take_cell(gpu, terrain, c));
         ground
@@ -69,15 +63,6 @@ impl Ground {
     pub fn update(&mut self, gpu: &Gpu, terrain: &Terrain, cells: &[CellPos]) {
         for c in cells {
             self.heights.update(terrain, *c);
-            for l in 0..LEVELS {
-                let size = (CELL_SIZE >> l) as usize;
-                let (x, y) = (c.x as usize * size, c.y as usize * size);
-                let row = (self.heights.size().0 >> l) as usize;
-                let level = self.heights.level(l);
-                let part: Vec<u16> = (y..y + size).flat_map(|y| &level[y * row + x..][..size]).copied().collect();
-                let size = [size as u32; 2];
-                write(gpu, &self.height_texture, l, [x as u32, y as u32], size, bytemuck::cast_slice(&part));
-            }
             self.take_cell(gpu, terrain, *c);
         }
         // What stood at the edge of open sea may have a neighbour now
@@ -94,6 +79,12 @@ impl Ground {
 
     fn take_cell(&mut self, gpu: &Gpu, terrain: &Terrain, c: CellPos) {
         let Some(cell) = terrain.cell(c) else { return };
+        for l in 0..LEVELS {
+            let size = CELL_SIZE as u32 >> l;
+            let level = self.heights.level(c, l).expect("land has heights");
+            let at = [c.x as u32 * size, c.y as u32 * size];
+            write(gpu, &self.height_texture, l, at, [size; 2], bytemuck::cast_slice(level));
+        }
         let ids: Vec<u8> = cell.materials().iter().map(|m| *m as u8 + 1).collect();
         let (x0, y0) = (c.x * CELL_SIZE, c.y * CELL_SIZE);
         write(gpu, &self.material_texture, 0, [x0 as u32, y0 as u32], [CELL_SIZE as u32; 2], &ids);

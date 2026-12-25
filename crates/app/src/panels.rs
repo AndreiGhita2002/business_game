@@ -4,7 +4,7 @@
 use egui::{Align2, RichText, Slider};
 use render::Stats;
 use session::Session;
-use sim::{Biome, Elevation, Fixed, IslandShape, IslandSpec, TICKS_PER_SECOND, VehicleId};
+use sim::{Biome, Elevation, Fixed, IslandShape, IslandSize, IslandSpec, TICKS_PER_SECOND, VehicleId};
 
 use crate::prefs::Prefs;
 use crate::theme;
@@ -139,6 +139,7 @@ impl Panels {
         let mut spec = *self.island.get_or_insert_with(next);
         egui::Grid::new("island").num_columns(2).show(ui, |ui| {
             choice(ui, "Shape", &IslandShape::ALL, &mut spec.shape, IslandShape::name);
+            choice(ui, "Size", &IslandSize::ALL, &mut spec.size, IslandSize::name);
             choice(ui, "Height", &Elevation::ALL, &mut spec.elevation, Elevation::name);
             choice(ui, "Climate", &Biome::ALL, &mut spec.biome, Biome::name);
         });
@@ -147,7 +148,8 @@ impl Panels {
                 spec.rotation = (spec.rotation + 1) % 4;
             }
             if ui.button("Surprise me").clicked() {
-                spec = IslandSpec::random(web_time::UNIX_EPOCH.elapsed().map_or(1, |t| t.as_nanos() as u64));
+                let seed = web_time::UNIX_EPOCH.elapsed().map_or(1, |t| t.as_nanos() as u64);
+                spec = IslandSpec { size: spec.size, ..IslandSpec::random(seed) };
             }
         });
         ui.label(RichText::new("Click on the sea to place it. Right click or Escape to stop.").color(theme::QUIET));

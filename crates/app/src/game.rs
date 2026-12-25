@@ -302,7 +302,7 @@ impl Game {
             // On the sea, or past where the sea can be seen, nowhere
             if way.z < 0.0 {
                 let p = origin + way * ((level - origin.z) / way.z);
-                let f = island_footprint(spec.shape, spec.rotation);
+                let f = island_footprint(&spec);
                 let corner = |v: f32, cells: i32| (v / CELL_SIZE as f32 - (cells - 1) as f32 / 2.0).floor() as i32;
                 let cell = CellPos { x: corner(p.x, f.width), y: corner(p.y, f.height) };
                 let fits = island_cells(sim.terrain(), cell, &spec, sim.water_level()).is_some();
@@ -325,7 +325,7 @@ impl Game {
             _ => None,
         });
         if let Some((cell, spec)) = waiting {
-            let f = island_footprint(spec.shape, spec.rotation);
+            let f = island_footprint(&spec);
             self.highlight = Some(Highlight {
                 cells: f.cells.iter().map(|c| CellPos { x: cell.x + c.x, y: cell.y + c.y }).collect(),
                 colour: theme::light(theme::ACCENT),

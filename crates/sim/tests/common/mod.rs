@@ -57,7 +57,14 @@ impl Table {
 }
 
 pub fn spec(seed: u32) -> IslandSpec {
-    IslandSpec { shape: IslandShape::Square, rotation: 0, elevation: Elevation::Hilly, biome: Biome::Grassland, seed }
+    IslandSpec {
+        shape: IslandShape::Square,
+        rotation: 0,
+        elevation: Elevation::Hilly,
+        biome: Biome::Grassland,
+        seed,
+        size: IslandSize::X1,
+    }
 }
 
 /// A little of everything, for tests that only want a game with things in it.

@@ -133,14 +133,14 @@ fn height_near(p: vec2<f32>, level: i32) -> f32 {
     var at = array<vec2<i32>, 4>(c, c + vec2<i32>(1, 0), c + vec2<i32>(0, 1), c + vec2<i32>(1, 1));
     var h: array<f32, 4>;
     for (var i = 0; i < 4; i++) {
-        h[i] = f32(textureLoad(ground_heights, clamp(at[i], vec2<i32>(0), most), level).x);
+        h[i] = ground_height(clamp(at[i], vec2<i32>(0), most), level);
     }
     return mix(mix(h[0], h[1], f.x), mix(h[2], h[3], f.x), f.y);
 }
 
 fn highlight(colour: vec3<f32>, p: vec3<f32>) -> vec3<f32> {
     var c = colour;
-    for (var i = 0u; i < min(g.options.z, 4u); i++) {
+    for (var i = 0u; i < min(g.options.z, 36u); i++) {
         let q = p.xy - g.cells[i].xy;
         if all(q >= vec2<f32>(0.0)) && all(q < vec2<f32>(256.0)) {
             // A border round every cell and a softer fill

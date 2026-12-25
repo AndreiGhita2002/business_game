@@ -32,7 +32,8 @@ pub use command::{Command, Event, MAX_COMMAND_BYTES, Reject, StampedCommand};
 pub use fixed::{Fixed, mul_div, wrap};
 pub use hash::Fnv;
 pub use island::{
-    Biome, Elevation, Footprint, IslandShape, IslandSpec, centred_cell, island_cells, island_footprint, place_island,
+    Biome, Elevation, Footprint, IslandShape, IslandSize, IslandSpec, centred_cell, island_cells, island_footprint,
+    place_island,
 };
 pub use noise::PerlinNoise;
 pub use plants::{MAX_PLANTS_PER_CELL, Plant, PlantSpecies};

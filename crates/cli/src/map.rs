@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use sim::{Biome, CellPos, Elevation, IslandShape, IslandSpec, Material, Simulation, WorldSettings};
+use sim::{Biome, CellPos, Elevation, IslandShape, IslandSize, IslandSpec, Material, Simulation, WorldSettings};
 
 fn colour(m: Material) -> [i32; 3] {
     match m {
@@ -77,7 +77,14 @@ pub fn sampler(seed: u32) -> Vec<Simulation> {
     for (e, elevation) in Elevation::ALL.into_iter().enumerate() {
         for (b, biome) in Biome::ALL.into_iter().enumerate() {
             let shape = IslandShape::ALL[(e * 3 + b) % 5];
-            let spec = IslandSpec { shape, rotation: 0, elevation, biome, seed: seed + (e * 3 + b) as u32 };
+            let spec = IslandSpec {
+                shape,
+                rotation: 0,
+                elevation,
+                biome,
+                seed: seed + (e * 3 + b) as u32,
+                size: IslandSize::X1,
+            };
             all.push(Simulation::new(&WorldSettings { first_island: Some(spec), ..WorldSettings::ocean(1) }));
         }
     }

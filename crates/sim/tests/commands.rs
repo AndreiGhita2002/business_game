@@ -114,7 +114,7 @@ fn hostile_numbers_are_refused() {
         let points = vec![Point { x: v, y: v, z: v }, Point::default()];
         assert!(t.play(0, Command::AddRoute { points }).is_err());
     }
-    for at in [i32::MIN, -1, 9, 10, i32::MAX] {
+    for at in [i32::MIN, -1, DEFAULT_WORLD_CELLS - 1, DEFAULT_WORLD_CELLS, i32::MAX] {
         assert_eq!(t.island(at, 0, spec(1)), Err(Reject::InvalidIsland));
         assert_eq!(t.island(0, at, spec(1)), Err(Reject::InvalidIsland));
     }

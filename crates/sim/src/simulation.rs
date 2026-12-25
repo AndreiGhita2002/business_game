@@ -16,9 +16,9 @@ pub struct WorldSettings {
 }
 
 impl WorldSettings {
-    /// The usual world, with an island drawn from the seed.
+    /// The usual world, with a square grassland island drawn from the seed.
     pub fn new(seed: u64) -> WorldSettings {
-        WorldSettings { first_island: Some(IslandSpec::random(seed)), ..WorldSettings::ocean(seed) }
+        WorldSettings { first_island: Some(IslandSpec::first(seed)), ..WorldSettings::ocean(seed) }
     }
 
     pub fn ocean(seed: u64) -> WorldSettings {

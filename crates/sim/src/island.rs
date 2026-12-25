@@ -50,6 +50,29 @@ pub enum Biome {
     Snowy,
 }
 
+/// How many times as long each side of an island is. The shape stays the same,
+/// so twice as long is four times the cells.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[repr(u8)]
+pub enum IslandSize {
+    #[default]
+    X1,
+    X2,
+    X3,
+}
+
+impl IslandSize {
+    pub const ALL: [IslandSize; 3] = [IslandSize::X1, IslandSize::X2, IslandSize::X3];
+
+    pub fn name(self) -> &'static str {
+        ["x1", "x2", "x3"][self as usize]
+    }
+
+    pub fn times(self) -> i32 {
+        self as i32 + 1
+    }
+}
+
 impl IslandShape {
     pub const ALL: [IslandShape; 5] =
         [IslandShape::Square, IslandShape::Line, IslandShape::L, IslandShape::T, IslandShape::Zigzag];
@@ -82,9 +105,12 @@ pub struct IslandSpec {
     pub elevation: Elevation,
     pub biome: Biome,
     pub seed: u32,
+    pub size: IslandSize,
 }
 
 impl IslandSpec {
+    /// Everything but the size, which is a choice about the world rather than
+    /// about variety.
     pub fn random(seed: u64) -> IslandSpec {
         let mut rng = Rng::new(seed, 0x6973_6c65);
         IslandSpec {
@@ -93,31 +119,45 @@ impl IslandSpec {
             elevation: Elevation::ALL[rng.below(3) as usize],
             biome: Biome::ALL[rng.below(3) as usize],
             seed: rng.next_u32(),
+            size: IslandSize::X1,
         }
+    }
+
+    /// What a new world begins with: always a square of grassland, though no
+    /// two are the same.
+    pub fn first(seed: u64) -> IslandSpec {
+        let (shape, biome) = (IslandShape::Square, Biome::Grassland);
+        IslandSpec { shape, biome, rotation: 0, ..IslandSpec::random(seed) }
     }
 }
 
 /// The cells an island covers, the lowest of each axis being 0.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Footprint {
-    pub cells: [CellPos; 4],
+    pub cells: Vec<CellPos>,
     pub width: i32,
     pub height: i32,
 }
 
-pub fn island_footprint(shape: IslandShape, rotation: u8) -> Footprint {
-    let mut cells = match shape {
+pub fn island_footprint(spec: &IslandSpec) -> Footprint {
+    let mut cells = match spec.shape {
         IslandShape::Square => [(0, 0), (1, 0), (0, 1), (1, 1)],
         IslandShape::Line => [(0, 0), (1, 0), (2, 0), (3, 0)],
         IslandShape::L => [(0, 0), (0, 1), (0, 2), (1, 2)],
         IslandShape::T => [(0, 0), (1, 0), (2, 0), (1, 1)],
         IslandShape::Zigzag => [(1, 0), (2, 0), (0, 1), (1, 1)],
     };
-    for _ in 0..rotation % 4 {
+    for _ in 0..spec.rotation % 4 {
         cells = cells.map(|(x, y)| (-y, x));
     }
     let low = cells.iter().fold((i32::MAX, i32::MAX), |l, c| (l.0.min(c.0), l.1.min(c.1)));
-    let mut cells = cells.map(|(x, y)| CellPos { x: x - low.0, y: y - low.1 });
+    // Each of the four becomes a block of them
+    let times = spec.size.times();
+    let block = |(x, y): (i32, i32)| {
+        let corner = ((x - low.0) * times, (y - low.1) * times);
+        (0..times * times).map(move |i| CellPos { x: corner.0 + i % times, y: corner.1 + i / times })
+    };
+    let mut cells: Vec<CellPos> = cells.into_iter().flat_map(block).collect();
     cells.sort_by_key(|c| (c.y, c.x));
     Footprint {
         width: cells.iter().map(|c| c.x + 1).max().unwrap(),
@@ -129,7 +169,7 @@ pub fn island_footprint(shape: IslandShape, rotation: u8) -> Footprint {
 /// Where to put `spec` for it to be in the middle of the world. `None` when it
 /// is too big.
 pub fn centred_cell(terrain: &Terrain, spec: &IslandSpec) -> Option<CellPos> {
-    let f = island_footprint(spec.shape, spec.rotation);
+    let f = island_footprint(spec);
     let (w, h) = terrain.cells();
     (f.width <= w && f.height <= h).then(|| CellPos { x: (w - f.width) / 2, y: (h - f.height) / 2 })
 }
@@ -138,7 +178,7 @@ pub fn centred_cell(terrain: &Terrain, spec: &IslandSpec) -> Option<CellPos> {
 /// `None` where it hangs off the world or over land, or where the water leaves
 /// no room for it.
 pub fn island_cells(terrain: &Terrain, at: CellPos, spec: &IslandSpec, water: u16) -> Option<Vec<CellPos>> {
-    let footprint = island_footprint(spec.shape, spec.rotation);
+    let footprint = island_footprint(spec);
     let (w, h) = terrain.cells();
     if !(0..w).contains(&at.x) || !(0..h).contains(&at.y) || !(SEA_FLOOR + 2..=MAX_HEIGHT / 2).contains(&water) {
         return None;
@@ -151,7 +191,7 @@ pub fn island_cells(terrain: &Terrain, at: CellPos, spec: &IslandSpec, water: u1
 /// cells it covered.
 pub fn place_island(terrain: &mut Terrain, at: CellPos, spec: &IslandSpec, water: u16) -> Option<Vec<CellPos>> {
     let cells = island_cells(terrain, at, spec, water)?;
-    let footprint = island_footprint(spec.shape, spec.rotation);
+    let footprint = island_footprint(spec);
     let grown = Growing::grow(spec, &footprint, water as i32);
     for (local, world) in footprint.cells.iter().zip(&cells) {
         terrain.put_cell(*world, grown.cell(*local));
@@ -183,7 +223,8 @@ fn relief_of(elevation: Elevation) -> Relief {
 
 /// How far in from the footprint's edge the coast is on average, how far the
 /// noise moves it either way, and how much of the edge stays sea floor
-/// whatever the noise does.
+/// whatever the noise does. The first two are for the smallest size and grow
+/// with it, or a large island would be a square with a frayed edge.
 const COAST_MARGIN: i32 = 60;
 const COAST_WOBBLE: i32 = 47;
 const EDGE: i32 = 6;
@@ -209,8 +250,9 @@ impl Growing {
         let distance = edge_distance(footprint, &grid);
         // The same, with the corners rounded off
         let mut rounded = distance.clone();
-        blur(&mut rounded, &grid, 34);
-        blur(&mut rounded, &grid, 34);
+        let times = spec.size.times();
+        blur(&mut rounded, &grid, 34 * times);
+        blur(&mut rounded, &grid, 34 * times);
         let relief = relief_of(spec.elevation);
         let noise = PerlinNoise::new(spec.seed);
         let floor = SEA_FLOOR as i32 * UNIT;
@@ -223,9 +265,12 @@ impl Growing {
                 continue;
             }
             let (fx, fy) = (Fixed::int(x as i64) + Fixed::HALF, Fixed::int(y as i64) + Fixed::HALF);
-            let bend = noise.octaves(fx / 155 + Fixed::int(17), fy / 155 + Fixed::int(41), 6) * 5 / 2;
-            let bend = bend.clamp(-Fixed::ONE, Fixed::ONE) * COAST_WOBBLE as i64;
-            let inland = Fixed::ratio(edge.min(rounded[i]) as i64, 5) - Fixed::int(COAST_MARGIN as i64) + bend;
+            // One more octave when wider, for the coast to be as fine close up
+            let (span, octaves) = (155 * times as i64, if times > 1 { 7 } else { 6 });
+            let bend = noise.octaves(fx / span + Fixed::int(17), fy / span + Fixed::int(41), octaves) * 5 / 2;
+            let bend = bend.clamp(-Fixed::ONE, Fixed::ONE) * (COAST_WOBBLE * times) as i64;
+            let inland =
+                Fixed::ratio(edge.min(rounded[i]) as i64, 5) - Fixed::int((COAST_MARGIN * times) as i64) + bend;
 
             let top = if inland <= Fixed::ZERO {
                 // The shallows, falling away faster further out
@@ -588,16 +633,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_footprint_is_four_cells_from_zero() {
-        for shape in IslandShape::ALL {
+    fn a_footprint_is_four_blocks_from_zero() {
+        let all = IslandShape::ALL.into_iter().flat_map(|shape| IslandSize::ALL.map(|size| (shape, size)));
+        for (shape, size) in all {
+            let of = |rotation| island_footprint(&IslandSpec { shape, rotation, size, ..IslandSpec::random(1) });
+            let n = size.times();
             for rotation in 0..4 {
-                let f = island_footprint(shape, rotation);
+                let f = of(rotation);
+                assert_eq!(f.cells.len() as i32, 4 * n * n);
                 assert_eq!(f.cells.iter().map(|c| c.x).min(), Some(0));
                 assert_eq!(f.cells.iter().map(|c| c.y).min(), Some(0));
                 assert!(f.cells.windows(2).all(|p| p[0] != p[1]));
-                assert!(f.width * f.height <= 6 && f.width <= 4 && f.height <= 4);
+                assert!(f.width * f.height <= 6 * n * n && f.width <= 4 * n && f.height <= 4 * n);
             }
-            assert_eq!(island_footprint(shape, 4), island_footprint(shape, 0));
+            assert_eq!(of(4), of(0));
         }
     }
 

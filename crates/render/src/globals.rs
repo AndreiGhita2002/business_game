@@ -23,9 +23,11 @@ pub struct Globals {
     pub fog: Vec4,
     pub options: [u32; 4],
     pub highlight: Vec4,
-    pub cells: [Vec4; 4],
+    pub cells: [Vec4; MAX_HIGHLIGHTED],
 }
 
+/// As many as the largest island covers
+pub const MAX_HIGHLIGHTED: usize = 36;
 pub const CASCADES: usize = 3;
 pub const SHADOW_SIZE: u32 = 2048;
 

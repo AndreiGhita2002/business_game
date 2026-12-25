@@ -2,7 +2,8 @@
 
 The design for rewriting Business Game in Rust with wgpu, and the order to do it
 in. Status: **phases 0 to 3 and 5 are done**. Phase 4 waits for Iulia's opinion of
-the look, and phase 6 for the merge. What came of it is in [Results](#results).
+the look, and phase 6 for the merge. `cpp/` is deleted: the last C++ commit is
+`5d89201`. What came of it is in [Results](#results).
 
 Items marked *(proposed)* were choices made while writing this. All of them were
 built as proposed. The open questions are at the end.
@@ -389,9 +390,9 @@ Measured on 2026-12-25 on an M4 Max.
 |---|---|
 | A frame, native | 4.3 ms at 2422 x 1816 |
 | A frame, browser | 1.7 ms of processor time. The GPU was done 14 ms after being asked, at 2048 x 1536 |
-| Browser memory | 28 MB of WebAssembly memory with one island, 40 MB with eleven. GPU memory is not measured |
+| Browser memory | 28 MB of WebAssembly memory with one island, 40 MB with eleven small ones, 88 MB after growing a x3. GPU memory is not measured |
 | The web program | 5 MB |
-| Growing an island | About 75 ms, in one go, so placing one drops a few frames |
+| Growing an island | x1 about 75 ms natively. x3 about 0.8 s, and 2.1 s in the browser. It is done in one go, so the game stands still meanwhile |
 | A tick with 10,000 vehicles | 0.013 ms |
 | 500 seeds, a minute of game each | 3.2 s |
 
@@ -400,6 +401,14 @@ slows its clock, so it is an upper guess. It needs measuring again on an ordinar
 laptop, which will be a good deal slower than this machine.
 
 **Settled:** build tiles stay at 8 voxels and cells at 256.
+
+**World size:** 32 x 32 cells, the most there can be, as a WebGPU texture is only
+sure to go up to 8192 across. Empty sea costs no time, and memory only on the GPU:
+by calculation about 250 MB for the height and material textures. Going past
+this, or using less, means textures that only cover the land.
+
+**Island sizes:** x1, x2 and x3 multiply each side, so an island covers 4, 16 or 36
+cells. Twice the cells exactly cannot keep the shape on a grid.
 
 **Left out from C++:** attaching one model to another by a pair of connector
 voxels. In the model tool, a part hangs on another part instead.

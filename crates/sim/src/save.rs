@@ -6,7 +6,7 @@ use crate::{Fnv, Simulation, StampedCommand, World};
 
 /// Goes up whenever anything in [`World`] or a command changes shape. There is
 /// no converting: a save from another version is refused.
-pub const SAVE_VERSION: u32 = 1;
+pub const SAVE_VERSION: u32 = 2;
 const MAGIC: &[u8; 4] = b"BGRS";
 const HEADER: usize = 16;
 

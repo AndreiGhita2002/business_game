@@ -9,9 +9,9 @@ const LIGHTING: &str = include_str!("shaders/lighting.wgsl");
 const HEIGHTS: &str = include_str!("shaders/heights.wgsl");
 const PLACING: &str = include_str!("shaders/placing.wgsl");
 
-/// The heights shader needs to know how many levels there are.
+/// The heights shader needs to know some of the numbers on this side.
 pub fn heights_source() -> String {
-    format!("const HEIGHT_LEVELS: i32 = {};\n{HEIGHTS}", voxel::LEVELS)
+    format!("const HEIGHT_LEVELS: i32 = {};\nconst SEA_FLOOR: u32 = {};\n{HEIGHTS}", voxel::LEVELS, sim::SEA_FLOOR)
 }
 
 pub struct Pipelines {

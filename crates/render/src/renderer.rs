@@ -5,7 +5,7 @@ use glam::{Vec2, Vec3, Vec4};
 use sim::{CELL_SIZE, CellPos, SEA_FLOOR, Terrain};
 use wgpu::util::DeviceExt;
 
-use crate::globals::{CASCADES, Globals, SHADOW_SIZE, cascades, daylight, sun_direction};
+use crate::globals::{CASCADES, Globals, MAX_HIGHLIGHTED, SHADOW_SIZE, cascades, daylight, sun_direction};
 use crate::ground::Ground;
 use crate::pipelines::{Pipelines, bind};
 use crate::targets::{DEPTH, Targets};
@@ -121,6 +121,8 @@ fn material_bytes(materials: &Materials) -> Vec<[f32; 8]> {
         let [r, g, b] = m.colour;
         all[id.0 as usize] = [r, g, b, m.vary, m.roughness, m.reflectance, m.metal as u8 as f32, m.glow];
     }
+    // What the ground texture says where nothing was written to it
+    all[0] = all[sim::Material::SeaBed as usize + 1];
     all
 }
 
@@ -495,7 +497,7 @@ fn globals(
     let (sw, sh) = (size[0] as f32, size[1] as f32);
     let none = Highlight::default();
     let highlight = frame.highlight.unwrap_or(&none);
-    let mut cells = [Vec4::ZERO; 4];
+    let mut cells = [Vec4::ZERO; MAX_HIGHLIGHTED];
     for (to, c) in cells.iter_mut().zip(&highlight.cells) {
         *to = Vec4::new((c.x * CELL_SIZE) as f32, (c.y * CELL_SIZE) as f32, 0.0, 0.0);
     }

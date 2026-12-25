@@ -19,6 +19,9 @@ pub struct Args {
     biome: Option<String>,
     #[arg(long)]
     elevation: Option<String>,
+    /// x1, x2 or x3
+    #[arg(long)]
+    size: Option<String>,
     /// Where the camera is, from the middle of the first island: x,y,z
     #[arg(long, value_parser = triple, default_value = "-420,-420,330", allow_hyphen_values = true)]
     from: Vec3,
@@ -80,11 +83,15 @@ pub fn run(args: &Args) -> Result<(), String> {
             if let Some(e) = &args.elevation {
                 spec.elevation = named(&Elevation::ALL, e)?;
             }
+            if let Some(s) = &args.size {
+                spec.size = named(&IslandSize::ALL, s)?;
+            }
             Simulation::new(&WorldSettings { first_island: Some(spec), ..WorldSettings::ocean(args.seed) })
         }
     };
     let terrain = sim.terrain();
-    let cells: Vec<CellPos> = terrain.land().map(|(c, _)| c).take(4).collect();
+    let cells: Vec<CellPos> =
+        terrain.land().map(|(c, _)| c).take(if args.save.is_some() { 4 } else { usize::MAX }).collect();
     let middle = cells.iter().map(|c| Vec2::new(c.x as f32 + 0.5, c.y as f32 + 0.5)).sum::<Vec2>()
         / cells.len().max(1) as f32
         * CELL_SIZE as f32;

@@ -133,13 +133,15 @@ impl Script for Settler {
 mod tests {
     use super::*;
     use crate::Session;
-    use sim::{Event, WorldSettings};
+    use sim::{DEFAULT_WORLD_CELLS, Event, WorldSettings};
+
+    const MIDDLE: (i32, i32) = (DEFAULT_WORLD_CELLS * CELL_SIZE / 2, DEFAULT_WORLD_CELLS * CELL_SIZE / 2);
 
     #[test]
     fn scripted_players_only_ask_for_what_is_allowed() {
         let mut session = Session::single_player(Simulation::new(&WorldSettings::new(3)));
         let mut scripts: Vec<Box<dyn Script>> =
-            vec![Box::new(Settler::new(3, 20, 3)), Box::new(Traffic::new(6, (1280, 1280)))];
+            vec![Box::new(Settler::new(3, 20, 3)), Box::new(Traffic::new(6, MIDDLE))];
         for _ in 0..200 {
             for s in &mut scripts {
                 for c in s.act(session.sim(), 0) {
@@ -157,7 +159,7 @@ mod tests {
     fn a_loop_stays_on_dry_land_on_every_kind_of_island() {
         for seed in 0..12 {
             let sim = Simulation::new(&WorldSettings::new(seed));
-            if let Some(points) = loop_over_land(sim.terrain(), sim.water_level(), (1280, 1280)) {
+            if let Some(points) = loop_over_land(sim.terrain(), sim.water_level(), MIDDLE) {
                 assert!(sim::Route::new(points.clone()).is_some());
                 assert!(points.iter().all(|p| p.z > Fixed::int(sim.water_level() as i64)));
             }

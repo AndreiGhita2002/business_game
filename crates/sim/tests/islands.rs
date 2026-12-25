@@ -5,10 +5,10 @@ use common::*;
 use sim::*;
 
 fn world(spec: IslandSpec) -> Simulation {
-    Simulation::new(&WorldSettings { first_island: Some(spec), cells: (4, 4), ..WorldSettings::ocean(1) })
+    Simulation::new(&WorldSettings { first_island: Some(spec), cells: (9, 9), ..WorldSettings::ocean(1) })
 }
 
-/// A spec of every elevation and biome.
+/// A spec of every elevation and biome, and of the larger sizes.
 fn every_kind() -> Vec<IslandSpec> {
     let mut all = vec![];
     for (i, elevation) in Elevation::ALL.into_iter().enumerate() {
@@ -20,9 +20,12 @@ fn every_kind() -> Vec<IslandSpec> {
                 elevation,
                 biome,
                 seed: n as u32,
+                size: IslandSize::X1,
             });
         }
     }
+    all.push(IslandSpec { size: IslandSize::X2, ..all[4] });
+    all.push(IslandSpec { size: IslandSize::X3, ..all[7] });
     all
 }
 
@@ -31,7 +34,7 @@ fn an_island_meets_the_ocean_at_the_sea_floor() {
     for spec in every_kind() {
         let sim = world(spec);
         let t = sim.terrain();
-        assert_eq!(t.land().count(), 4, "{spec:?}");
+        assert_eq!(t.land().count() as i32, 4 * spec.size.times() * spec.size.times(), "{spec:?}");
         for (c, _) in t.land() {
             let (x, y) = (c.x * CELL_SIZE, c.y * CELL_SIZE);
             for i in 0..CELL_SIZE {
@@ -103,7 +106,7 @@ fn refused_off_the_world_and_over_land() {
     let events = t.island(3, 3, spec(1)).unwrap();
     assert!(events.iter().any(|e| matches!(e, Event::IslandPlaced { cells } if cells.len() == 4)));
     let before = t.sim.checksums().terrain;
-    for (x, y) in [(3, 3), (4, 4), (2, 2), (9, 0), (-1, 0)] {
+    for (x, y) in [(3, 3), (4, 4), (2, 2), (DEFAULT_WORLD_CELLS - 1, 0), (-1, 0)] {
         assert_eq!(t.island(x, y, spec(1)), Err(Reject::InvalidIsland));
     }
     assert_eq!(t.sim.checksums().terrain, before);
@@ -117,6 +120,26 @@ fn the_first_island_turns_until_it_fits() {
     assert_eq!(Simulation::new(&settings).terrain().land().count(), 4);
     let settings = WorldSettings { cells: (2, 1), ..settings };
     assert_eq!(Simulation::new(&settings).terrain().land().count(), 0);
+}
+
+#[test]
+fn a_new_world_begins_with_a_square_of_grassland() {
+    let m = DEFAULT_WORLD_CELLS / 2;
+    for seed in 0..20 {
+        let sim = Simulation::new(&WorldSettings::new(seed));
+        let cells: Vec<_> = sim.terrain().land().map(|(c, _)| (c.x, c.y)).collect();
+        assert_eq!(cells, [(m - 1, m - 1), (m - 1, m), (m, m - 1), (m, m)]);
+        assert!(sim.terrain().land().all(|(_, c)| c.biome == Biome::Grassland));
+    }
+}
+
+#[test]
+fn every_size_fits_beside_the_first_island() {
+    let sim = Simulation::new(&WorldSettings::new(1));
+    for (shape, size) in IslandShape::ALL.into_iter().flat_map(|s| IslandSize::ALL.map(|z| (s, z))) {
+        let spec = IslandSpec { shape, size, ..spec(1) };
+        assert!(island_cells(sim.terrain(), CellPos { x: 0, y: 0 }, &spec, sim.water_level()).is_some(), "{spec:?}");
+    }
 }
 
 #[test]
