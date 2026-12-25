@@ -15,7 +15,11 @@ the git history, up to commit `5d89201`.
 
 ## Playing it
 
-You need [Rust](https://rustup.rs).
+**[Play it in the browser](https://andreighita2002.github.io/business_game/)**, if
+yours has WebGPU: a recent Chrome, Edge or Safari should do. It is always the newest
+version on `main`.
+
+To run it yourself you need [Rust](https://rustup.rs).
 
 ```bash
 cargo run --release

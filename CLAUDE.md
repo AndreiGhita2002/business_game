@@ -24,6 +24,9 @@ cd crates/app && CARGO_TARGET_DIR=../../target/web trunk serve --release   # the
 
 `CARGO_TARGET_DIR` only keeps the web build from undoing the native one.
 
+Every push to `main` that passes CI is published at
+https://andreighita2002.github.io/business_game/ (the `publish` job in `ci.yml`).
+
 `bg` is the command line tool (`cargo run --release -p cli -- <command>`):
 
 | Command | Does |

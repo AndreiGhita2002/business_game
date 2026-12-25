@@ -36,3 +36,38 @@ jobs:
       # Natively and in WebAssembly, the same game has to come out the same
       - run: sh scripts/check_web_sim.sh
       - run: cargo check -p app --target wasm32-unknown-unknown
+
+  # The browser version, at https://andreighita2002.github.io/business_game/
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [check, web]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    # One at a time, and the newest of those waiting
+    concurrency:
+      group: pages
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - name: Get trunk
+        run: |
+          curl -sSfLo trunk.tar.gz https://github.com/trunk-rs/trunk/releases/download/v0.22.3/trunk-x86_64-unknown-linux-gnu.tar.gz
+          echo "755255661b7742c87dcf7f966d71c5b0b36cc45ab937305f3a5d297c46f5e797  trunk.tar.gz" | sha256sum --check
+          mkdir -p "$HOME/bin" && tar -xzf trunk.tar.gz -C "$HOME/bin" trunk
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+      - run: trunk build --release --public-url /business_game/
+        working-directory: crates/app
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: crates/app/dist
+      - id: deploy
+        uses: actions/deploy-pages@v5
