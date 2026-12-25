@@ -141,10 +141,11 @@ fn height_near(p: vec2<f32>, level: i32) -> f32 {
 fn highlight(colour: vec3<f32>, p: vec3<f32>) -> vec3<f32> {
     var c = colour;
     for (var i = 0u; i < min(g.options.z, 36u); i++) {
-        let q = p.xy - g.cells[i].xy;
-        if all(q >= vec2<f32>(0.0)) && all(q < vec2<f32>(256.0)) {
-            // A border round every cell and a softer fill
-            let edge = min(min(q.x, q.y), min(256.0 - q.x, 256.0 - q.y));
+        let q = p.xy - g.areas[i].xy;
+        let size = g.areas[i].zw;
+        if all(q >= vec2<f32>(0.0)) && all(q < size) {
+            // A border round every area and a softer fill
+            let edge = min(min(q.x, q.y), min(size.x - q.x, size.y - q.y));
             c = mix(c, g.highlight.rgb, g.highlight.a * select(0.35, 0.9, edge < 3.0));
         }
     }

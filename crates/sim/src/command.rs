@@ -49,6 +49,11 @@ pub enum Command {
         vehicle: VehicleId,
         speed: Fixed,
     },
+    /// A city with its middle on a tile. Every machine lays out the same one.
+    PlaceCity {
+        at: TilePos,
+        spec: CitySpec,
+    },
 }
 
 /// A command and its place in the game: the tick it runs on, who sent it, and
@@ -78,6 +83,8 @@ pub enum Reject {
     UnknownRoute,
     UnknownVehicle,
     InvalidVehicle,
+    /// Too little of it would be on dry, flat and empty land
+    InvalidCity,
 }
 
 impl Reject {
@@ -96,6 +103,7 @@ impl Reject {
             Reject::UnknownRoute => "That route no longer exists.",
             Reject::UnknownVehicle => "That vehicle no longer exists.",
             Reject::InvalidVehicle => "That vehicle is not possible.",
+            Reject::InvalidCity => "There is not enough room for a city there.",
         }
     }
 }
@@ -107,6 +115,11 @@ pub enum Event {
     WaterLevelChanged,
     /// An island has grown, some time after it was asked for
     IslandPlaced {
+        cells: Vec<CellPos>,
+    },
+    /// The cells are those whose ground or plants changed
+    CityPlaced {
+        city: CityId,
         cells: Vec<CellPos>,
     },
     RouteAdded(RouteId),
@@ -188,6 +201,13 @@ impl Command {
                     return Err(Reject::InvalidVehicle);
                 }
                 owned(world, *vehicle, company)?.speed = *speed;
+            }
+            Command::PlaceCity { at, spec } => {
+                let plan = cities::plan(&world.terrain, &world.cities, world.water_level, *at, spec)
+                    .ok_or(Reject::InvalidCity)?;
+                let cells = cities::build(&mut world.terrain, &plan);
+                let city = world.cities.insert(City { at: *at, spec: *spec, buildings: plan.buildings });
+                world.emit(Event::CityPlaced { city, cells });
             }
         }
         Ok(())

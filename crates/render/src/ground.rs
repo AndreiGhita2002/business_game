@@ -100,13 +100,15 @@ impl Ground {
                     || (y..y + CHUNK).flat_map(|r| &cell.heights()[(r * CELL_SIZE + x) as usize..][..CHUNK as usize]);
                 let tallest = *rows().max().unwrap() as f32;
                 let corner = Vec3::new((x0 + x) as f32, (y0 + y) as f32, 0.0);
+                // Shown as it was until there is a new mesh
+                let mesh = self.pieces.remove(&(x0 + x, y0 + y)).and_then(|p| p.mesh);
                 self.pieces.insert(
                     (x0 + x, y0 + y),
                     Piece {
                         low: corner,
                         high: corner + Vec3::new(CHUNK as f32, CHUNK as f32, tallest),
                         step: None,
-                        mesh: None,
+                        mesh,
                         plants: vec![],
                         far: None,
                     },

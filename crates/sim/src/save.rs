@@ -6,7 +6,7 @@ use crate::{Fnv, Simulation, StampedCommand, World};
 
 /// Goes up whenever anything in [`World`] or a command changes shape. There is
 /// no converting: a save from another version is refused.
-pub const SAVE_VERSION: u32 = 3;
+pub const SAVE_VERSION: u32 = 4;
 const MAGIC: &[u8; 4] = b"BGRS";
 const HEADER: usize = 16;
 
@@ -81,5 +81,6 @@ fn sound(world: &World) -> bool {
         placed.growing.push(g.clone());
         fits && (world.tick..=world.tick + g.spec.size.ticks_to_grow()).contains(&g.ready)
     });
-    speeds && players && growing && world.tick < u64::MAX / 2 && world.water_level <= crate::MAX_HEIGHT
+    let cities = world.cities.iter().all(|(_, c)| crate::cities::sound(c, &world.terrain));
+    speeds && cities && players && growing && world.tick < u64::MAX / 2 && world.water_level <= crate::MAX_HEIGHT
 }

@@ -1,5 +1,6 @@
 //! Everything that talks to the GPU. Reads the simulation, never changes it.
 
+mod buildings;
 mod camera;
 mod capture;
 mod far;
@@ -14,6 +15,7 @@ mod targets;
 mod timing;
 mod vehicles;
 
+pub use buildings::{Standing, buildings};
 pub use camera::{Camera, Frustum};
 pub use capture::CAPTURE;
 #[cfg(not(target_arch = "wasm32"))]

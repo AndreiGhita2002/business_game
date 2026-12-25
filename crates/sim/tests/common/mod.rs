@@ -78,7 +78,10 @@ pub fn busy() -> Table {
     t.play(0, Command::AddPlayer { player: 7, name: "Ada".into(), company: None }).unwrap();
     t.island(2, 3, spec(5)).unwrap();
     t.play(0, Command::SetWaterLevel { level: 30 }).unwrap();
-    t.wait(25);
+    t.island(10, 8, IslandSpec { elevation: Elevation::Flat, size: IslandSize::X2, ..spec(7) }).unwrap();
+    t.wait(65);
+    let village = CitySpec { size: CitySize::Village, seed: 2 };
+    t.play(0, Command::PlaceCity { at: TilePos { x: 370, y: 306 }, spec: village }).unwrap();
     // And one that is still on its way
     t.island(8, 3, spec(6)).unwrap();
     t

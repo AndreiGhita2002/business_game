@@ -23,7 +23,7 @@ pub struct Globals {
     pub fog: Vec4,
     pub options: [u32; 4],
     pub highlight: Vec4,
-    pub cells: [Vec4; MAX_HIGHLIGHTED],
+    pub areas: [Vec4; MAX_HIGHLIGHTED],
 }
 
 /// As many as the largest island covers

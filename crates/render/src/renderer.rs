@@ -13,11 +13,20 @@ use crate::targets::{DEPTH, Targets};
 use crate::timing::Timing;
 use crate::{Camera, Frustum, Gpu, Look, ModelId, ModelStore, Placed};
 
-/// Cells of the world with a colour over them.
+/// Parts of the world with a colour over them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Highlight {
-    pub cells: Vec<CellPos>,
+    /// Each one's corner and size, in voxels
+    pub areas: Vec<(Vec2, Vec2)>,
     pub colour: [f32; 3],
+}
+
+impl Highlight {
+    pub fn cells(cells: impl IntoIterator<Item = CellPos>, colour: [f32; 3]) -> Highlight {
+        let size = CELL_SIZE as f32;
+        let area = |c: CellPos| (Vec2::new(c.x as f32, c.y as f32) * size, Vec2::splat(size));
+        Highlight { areas: cells.into_iter().map(area).collect(), colour }
+    }
 }
 
 /// Everything that is different about one picture.
@@ -520,9 +529,9 @@ fn globals(
     let (sw, sh) = (size[0] as f32, size[1] as f32);
     let none = Highlight::default();
     let highlight = frame.highlight.unwrap_or(&none);
-    let mut cells = [Vec4::ZERO; MAX_HIGHLIGHTED];
-    for (to, c) in cells.iter_mut().zip(&highlight.cells) {
-        *to = Vec4::new((c.x * CELL_SIZE) as f32, (c.y * CELL_SIZE) as f32, 0.0, 0.0);
+    let mut areas = [Vec4::ZERO; MAX_HIGHLIGHTED];
+    for (to, (corner, size)) in areas.iter_mut().zip(&highlight.areas) {
+        *to = Vec4::new(corner.x, corner.y, size.x, size.y);
     }
     Globals {
         view_projection: matrix,
@@ -539,8 +548,8 @@ fn globals(
         screen: Vec4::new(sw, sh, 1.0 / sw, 1.0 / sh),
         // Haze lies low, so there is less of it to look through from high up
         fog: Vec4::new(look.fog_start + frame.camera.position.z * 1.4, look.fog_density, look.exposure, 0.0),
-        options: [0, look.clouds as u32, highlight.cells.len() as u32, frame.grid as u32],
+        options: [0, look.clouds as u32, highlight.areas.len() as u32, frame.grid as u32],
         highlight: Vec3::from(highlight.colour).extend(0.55),
-        cells,
+        areas,
     }
 }

@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Deserializer, Serialize};
 
-use crate::{Biome, Fixed, Fnv, MAX_PLANTS_PER_CELL, Plant};
+use crate::{Biome, Elevation, Fixed, Fnv, MAX_PLANTS_PER_CELL, Plant};
 
 /// How many voxels a cell of the world is across.
 pub const CELL_SIZE: i32 = 256;
@@ -36,10 +36,11 @@ pub enum Material {
     Snow,
     Ice,
     SeaBed,
+    Road,
 }
 
 impl Material {
-    pub const ALL: [Material; 12] = [
+    pub const ALL: [Material; 13] = [
         Material::Rock,
         Material::Dirt,
         Material::Grass,
@@ -52,6 +53,7 @@ impl Material {
         Material::Snow,
         Material::Ice,
         Material::SeaBed,
+        Material::Road,
     ];
 
     /// What is `depth` voxels under a column topped with this, as seen where
@@ -60,7 +62,7 @@ impl Material {
         use Material::*;
         match (self, depth) {
             (m, ..=0) => m,
-            (Grass | DryGrass | Moss, 1..=5) => Dirt,
+            (Grass | DryGrass | Moss | Road, 1..=5) => Dirt,
             (Snow, 1..=2) => Snow,
             (Sand, 1..=4) => Sand,
             (Sand | RedSand | Sandstone, _) => Sandstone,
@@ -81,6 +83,9 @@ pub struct CellPos {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Cell {
     pub biome: Biome,
+    /// What the island was made as. A flat one counts as level, whatever its
+    /// columns are: its bumps are only there to be looked at
+    pub elevation: Elevation,
     heights: Vec<u16>,
     materials: Vec<Material>,
     /// In the order they were scattered
@@ -93,13 +98,19 @@ pub struct Cell {
 
 impl Cell {
     /// `None` when the parts do not make a cell.
-    pub fn new(biome: Biome, heights: Vec<u16>, materials: Vec<Material>, plants: Vec<Plant>) -> Option<Cell> {
+    pub fn new(
+        biome: Biome,
+        elevation: Elevation,
+        heights: Vec<u16>,
+        materials: Vec<Material>,
+        plants: Vec<Plant>,
+    ) -> Option<Cell> {
         let sound = heights.len() == CELL_COLUMNS
             && materials.len() == CELL_COLUMNS
             && plants.len() <= MAX_PLANTS_PER_CELL
             && heights.iter().all(|h| (1..=MAX_HEIGHT).contains(h));
         sound.then(|| {
-            let mut cell = Cell { biome, heights, materials, plants, hash: 0 };
+            let mut cell = Cell { biome, elevation, heights, materials, plants, hash: 0 };
             cell.hash = cell.rehash();
             cell
         })
@@ -125,7 +136,7 @@ impl Cell {
     /// The hash worked out from scratch, which must always equal [`Self::hash`].
     pub fn rehash(&self) -> u64 {
         let mut h = Fnv::default();
-        h.word(self.biome as u64);
+        h.word((self.elevation as u64) << 8 | self.biome as u64);
         for four in self.heights.as_chunks::<4>().0 {
             h.word(four.iter().fold(0, |w, v| w << 16 | *v as u64));
         }
@@ -145,12 +156,13 @@ impl<'de> Deserialize<'de> for Cell {
         #[derive(Deserialize)]
         struct Raw {
             biome: Biome,
+            elevation: Elevation,
             heights: Vec<u16>,
             materials: Vec<Material>,
             plants: Vec<Plant>,
         }
         let raw = Raw::deserialize(d)?;
-        Cell::new(raw.biome, raw.heights, raw.materials, raw.plants)
+        Cell::new(raw.biome, raw.elevation, raw.heights, raw.materials, raw.plants)
             .ok_or_else(|| serde::de::Error::custom("a terrain cell is damaged"))
     }
 }
@@ -202,6 +214,21 @@ impl Terrain {
     pub(crate) fn put_cell(&mut self, pos: CellPos, cell: Cell) {
         debug_assert!(self.contains_cell(pos));
         self.land.insert(pos, cell);
+    }
+
+    /// Changes a cell of land in place. `change` says whether it did, and so
+    /// does this. It may not add columns or go past what [`Cell::new`] allows.
+    pub(crate) fn alter_cell(
+        &mut self,
+        pos: CellPos,
+        change: impl FnOnce(&mut [u16], &mut [Material], &mut Vec<Plant>) -> bool,
+    ) -> bool {
+        let Some(cell) = self.land.get_mut(&pos) else { return false };
+        let changed = change(&mut cell.heights, &mut cell.materials, &mut cell.plants);
+        if changed {
+            cell.hash = cell.rehash();
+        }
+        changed
     }
 
     fn column(x: i32, y: i32) -> (CellPos, usize) {

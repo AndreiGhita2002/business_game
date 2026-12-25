@@ -4,7 +4,9 @@
 use egui::{Align2, RichText, Slider};
 use render::Stats;
 use session::Session;
-use sim::{Biome, Elevation, Fixed, IslandShape, IslandSize, IslandSpec, TICKS_PER_SECOND, VehicleId};
+use sim::{
+    Biome, CitySize, CitySpec, Elevation, Fixed, IslandShape, IslandSize, IslandSpec, TICKS_PER_SECOND, VehicleId,
+};
 
 use crate::prefs::Prefs;
 use crate::theme;
@@ -31,14 +33,16 @@ pub enum Wish {
 #[derive(Clone, Copy, PartialEq)]
 pub enum Window {
     Islands,
+    Cities,
     Games,
     World,
     Graphics,
     Developer,
 }
 
-const WINDOWS: [(Window, &str); 5] = [
+const WINDOWS: [(Window, &str); 6] = [
     (Window::Islands, "Islands"),
+    (Window::Cities, "Cities"),
     (Window::Games, "Games"),
     (Window::World, "World"),
     (Window::Graphics, "Graphics"),
@@ -50,6 +54,8 @@ pub struct Panels {
     pub open: Option<Window>,
     /// The island that will be placed with the next click
     pub island: Option<IslandSpec>,
+    /// The same for a city
+    pub city: Option<CitySpec>,
     pub vehicle: Option<VehicleId>,
     pub saves: Vec<String>,
     pub save_name: String,
@@ -85,6 +91,7 @@ impl Panels {
                 .collapsible(false)
                 .show(&context, |ui| match window {
                     Window::Islands => self.islands(ui, session),
+                    Window::Cities => self.cities(ui, session),
                     Window::Games => self.games(ui, &mut wishes),
                     Window::World => self.world(ui, session, prefs, &mut wishes),
                     Window::Graphics => graphics(ui, prefs),
@@ -96,6 +103,9 @@ impl Panels {
         }
         if self.open != Some(Window::Islands) {
             self.island = None;
+        }
+        if self.open != Some(Window::Cities) {
+            self.city = None;
         }
         self.vehicle(&context, session, &mut wishes);
         self.toasts(&context);
@@ -154,6 +164,17 @@ impl Panels {
         });
         ui.label(RichText::new("Click on the sea to place it. Right click or Escape to stop.").color(theme::QUIET));
         self.island = Some(spec);
+    }
+
+    fn cities(&mut self, ui: &mut egui::Ui, session: &Session) {
+        let next = || CitySpec { size: CitySize::Town, seed: session.sim().tick() as u32 };
+        let mut spec = *self.city.get_or_insert_with(next);
+        egui::Grid::new("city").num_columns(2).show(ui, |ui| {
+            choice(ui, "Size", &CitySize::ALL, &mut spec.size, CitySize::name);
+        });
+        let help = "Click on land to place it. Right click or Escape to stop.";
+        ui.label(RichText::new(help).color(theme::QUIET));
+        self.city = Some(spec);
     }
 
     fn games(&mut self, ui: &mut egui::Ui, wishes: &mut Vec<Wish>) {

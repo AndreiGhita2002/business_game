@@ -144,12 +144,29 @@ colours and which way each surface faces, so the light on them still changes wit
 the time of day. There are no coarser voxel models in between: those lost a
 cactus altogether and turned snowy pines green. Their shadows still use them.
 
+### Cities
+
+`PlaceCity` sends a tile and a `CitySpec` (size, seed), and every machine lays out
+the same city. For now that is a grid: roads two tiles wide round blocks of three by
+two lots, and a lot is two by two tiles. Shops are in the middle, then flats, then
+houses. What would be in water, on a steep slope or on another city is left out,
+along with whatever that cuts off. If less than a quarter is left, it is refused.
+
+- **A flat island is flat to the simulation.** Each cell knows the elevation its island
+  was made with. On a flat one nothing is checked for slope or levelled, and the
+  bumps are only for show: the renderer puts each building on the ground it finds.
+  On other islands lots are levelled, and tiles that are too steep are left out.
+- **Roads are a ground material**, so they need no meshes, and follow the ground.
+- **Buildings are stored by kind** and drawn as `residential.low`,
+  `residential.high` and `commercial` from `content/models`. Those are plain
+  boxes until there are real models.
+
 ### Build grid
 
 Roads and buildings snap to tiles *(proposed: 8 voxels, so a cell is 32 x 32
 tiles)*. A car is about 8 voxels long, so a two-lane road is two tiles wide.
-Placing something levels the ground under it within a limit. The grid only shows
-while building.
+Placing something levels the ground under it within a limit, except on flat islands,
+which count as level. The grid only shows while building.
 
 The tile size must be settled before any building or pathfinding is written.
 Milestone 1 includes a car and a house as props to judge it by.

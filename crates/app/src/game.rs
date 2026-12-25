@@ -3,9 +3,14 @@
 
 use content::Materials;
 use glam::{Vec2, Vec3};
-use render::{Camera, Frame, Gpu, Highlight, ModelId, Placed, Renderer, number, vehicle_at, vehicles};
+use render::{
+    Camera, Frame, Gpu, Highlight, ModelId, Placed, Renderer, Standing, buildings, number, vehicle_at, vehicles,
+};
 use session::{Script, Session, Settler, Traffic};
-use sim::{CELL_SIZE, CellPos, Event, Fixed, IslandSpec, Simulation, WorldSettings, island_footprint};
+use sim::{
+    Building, CELL_SIZE, CellPos, CitySpec, Event, Fixed, IslandSpec, Simulation, TILE_SIZE, TilePos, WorldSettings,
+    city_corner, island_footprint,
+};
 use web_time::Instant;
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::keyboard::{KeyCode, PhysicalKey};
@@ -53,6 +58,8 @@ pub struct Game {
     wind: Vec2,
     camera: Camera,
     models: Vec<(ModelId, Placed)>,
+    /// Every building there is
+    buildings: Vec<Standing>,
     highlight: Option<Highlight>,
     /// Cells of new land that are not drawn yet, the first to be last
     fresh: Vec<CellPos>,
@@ -66,6 +73,10 @@ fn placing(command: &sim::Command) -> Option<(CellPos, IslandSpec)> {
         sim::Command::PlaceIsland { cell, spec } => Some((*cell, *spec)),
         _ => None,
     }
+}
+
+fn standing(sim: &Simulation, all: &[Building]) -> Vec<Standing> {
+    all.iter().map(|b| Standing::new(sim.terrain(), b)).collect()
 }
 
 fn middle_of_land(sim: &Simulation) -> Vec2 {
@@ -117,6 +128,7 @@ impl Game {
             wind: Vec2::ZERO,
             camera,
             models: vec![],
+            buildings: vec![],
             highlight: None,
             fresh: vec![],
             #[cfg(not(target_arch = "wasm32"))]
@@ -135,6 +147,8 @@ impl Game {
         self.session = session;
         self.scripts.clear();
         self.fresh.clear();
+        let sim = self.session.sim();
+        self.buildings = sim.cities().iter().flat_map(|(_, c)| standing(sim, &c.buildings)).collect();
         self.panels.vehicle = None;
         self.editor = None;
         self.renderer.set_terrain(gpu, self.session.sim().terrain());
@@ -151,7 +165,7 @@ impl Game {
                     MouseButton::Left if down && !consumed => self.clicked = true,
                     MouseButton::Right => {
                         self.rig.turning = down && !consumed;
-                        if down && !consumed && self.panels.island.is_some() {
+                        if down && !consumed && self.placing() {
                             self.stop_placing();
                         }
                     }
@@ -187,8 +201,13 @@ impl Game {
         self.rig.mouse(x, y);
     }
 
+    /// Whether the next click puts something down.
+    fn placing(&self) -> bool {
+        self.panels.island.is_some() || self.panels.city.is_some()
+    }
+
     fn stop_placing(&mut self) {
-        self.panels.island = None;
+        (self.panels.island, self.panels.city) = (None, None);
         self.panels.open = None;
     }
 
@@ -208,7 +227,7 @@ impl Game {
                     if self.shift { e.redo() } else { e.undo() }
                 }
             }
-            KeyCode::Escape if self.panels.island.is_some() => self.stop_placing(),
+            KeyCode::Escape if self.placing() => self.stop_placing(),
             KeyCode::Escape => (self.panels.vehicle, self.panels.open) = (None, None),
             KeyCode::F5 => self.save(),
             KeyCode::F9 => self.storage.load(&format!("saves/{}{SAVE_ENDING}", clean(&self.panels.save_name))),
@@ -269,6 +288,7 @@ impl Game {
         self.prefs.look.set_hour(self.prefs.hour);
 
         self.models = vehicles(sim, &self.renderer.models, self.session.fraction());
+        self.models.extend(buildings(&self.buildings, &self.renderer.models));
         self.point(size);
         self.show_editor(gpu, ui);
         self.panels.stats = self.renderer.stats;
@@ -296,8 +316,13 @@ impl Game {
         let mut events = Vec::new();
         self.session.advance(seconds as f64, |sim| events.extend(sim.events().to_vec()));
         for event in events {
+            if let Event::CityPlaced { city, .. } = &event
+                && let Some(city) = self.session.sim().cities().get(*city)
+            {
+                self.buildings.extend(standing(self.session.sim(), &city.buildings));
+            }
             match event {
-                Event::IslandPlaced { cells } => {
+                Event::IslandPlaced { cells } | Event::CityPlaced { cells, .. } => {
                     // From the middle of the picture outwards
                     let focus = self.rig.focus() / CELL_SIZE as f32 - 0.5;
                     self.fresh.extend(cells);
@@ -344,10 +369,8 @@ impl Game {
                     true => theme::GOOD,
                     false => theme::BAD,
                 };
-                self.highlight = Some(Highlight {
-                    cells: f.cells.iter().map(|c| CellPos { x: cell.x + c.x, y: cell.y + c.y }).collect(),
-                    colour: theme::light(colour),
-                });
+                let cells = f.cells.iter().map(|c| CellPos { x: cell.x + c.x, y: cell.y + c.y });
+                self.highlight = Some(Highlight::cells(cells, theme::light(colour)));
                 if self.clicked && fits {
                     self.session.send(sim::Command::PlaceIsland { cell, spec });
                     // The next one is another, but of the same kind
@@ -357,17 +380,22 @@ impl Game {
             }
             return;
         }
+        if let Some(spec) = self.panels.city {
+            if let Some(hit) = self.renderer.heights().cast(origin, way, f32::INFINITY) {
+                let p = origin + way * hit.t;
+                self.point_city(TilePos::of(p.x.floor() as i32, p.y.floor() as i32), spec);
+            }
+            return;
+        }
         // Islands on their way, from the click until they are there
         let waiting = self.session.pending().find_map(placing);
         if let Some((cell, spec)) = waiting {
             let f = island_footprint(&spec);
-            self.highlight = Some(Highlight {
-                cells: f.cells.iter().map(|c| CellPos { x: cell.x + c.x, y: cell.y + c.y }).collect(),
-                colour: theme::light(theme::ACCENT),
-            });
+            let cells = f.cells.iter().map(|c| CellPos { x: cell.x + c.x, y: cell.y + c.y });
+            self.highlight = Some(Highlight::cells(cells, theme::light(theme::ACCENT)));
         } else if !sim.growing().is_empty() {
-            let cells = sim.growing().iter().flat_map(|g| g.cells()).collect();
-            self.highlight = Some(Highlight { cells, colour: theme::light(theme::ACCENT) });
+            let cells = sim.growing().iter().flat_map(|g| g.cells());
+            self.highlight = Some(Highlight::cells(cells, theme::light(theme::ACCENT)));
         }
         if !self.clicked {
             return;
@@ -380,6 +408,39 @@ impl Game {
         // Not one that is behind a hill
         let hill = self.renderer.heights().cast(origin, way, f32::INFINITY).map_or(f32::INFINITY, |h| h.t);
         self.panels.vehicle = hit.filter(|h| h.1 < hill + 1.0).map(|h| h.0);
+    }
+
+    /// Shows the city that would go there, its buildings and all, and places it
+    /// on a click.
+    fn point_city(&mut self, at: TilePos, spec: CitySpec) {
+        let sim = self.session.sim();
+        let plan = sim.plan_city(at, &spec);
+        // Right after a click the mouse is still over what was just placed,
+        // which should not look like a refusal
+        let coming = |c: &sim::Command| matches!(c, sim::Command::PlaceCity { at: a, .. } if *a == at);
+        let waiting = self.session.pending().any(coming);
+        if !waiting && sim.cities().iter().any(|(_, c)| c.at == at) {
+            return;
+        }
+        let colour = match &plan {
+            _ if waiting => theme::ACCENT,
+            Some(_) => theme::GOOD,
+            None => theme::BAD,
+        };
+        let voxels = |x: i32, y: i32| Vec2::new(x as f32, y as f32) * TILE_SIZE as f32;
+        let (corner, size) = (city_corner(at, spec.size), spec.size.tiles());
+        self.highlight = Some(Highlight {
+            areas: vec![(voxels(corner.x, corner.y), voxels(size.0, size.1))],
+            colour: theme::light(colour),
+        });
+        let Some(plan) = plan else { return };
+        self.models.extend(buildings(&standing(sim, &plan.buildings), &self.renderer.models));
+        if self.clicked && !waiting {
+            self.session.send(sim::Command::PlaceCity { at, spec });
+            // The next one is another
+            let seed = sim::Rng::new(spec.seed as u64, 0).next_u32();
+            self.panels.city = Some(CitySpec { seed, ..spec });
+        }
     }
 
     fn show_editor(&mut self, gpu: &Gpu, ui: &mut egui::Ui) {

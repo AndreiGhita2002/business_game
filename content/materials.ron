@@ -18,6 +18,7 @@
     (name: "Snow", colour: "eef3f8", vary: 0.02, roughness: 0.55, reflectance: 0.06),
     (name: "Ice", colour: "a4cfe2", vary: 0.04, roughness: 0.08, reflectance: 0.08),
     (name: "SeaBed", colour: "b7ab82", vary: 0.08, roughness: 0.95),
+    (name: "Road", colour: "6d6e72", vary: 0.03, roughness: 0.90),
 
     // Plants
     (name: "bark", colour: "664a33", vary: 0.12, roughness: 0.95),
@@ -44,4 +45,8 @@
     (name: "tyre", colour: "26262a", vary: 0.06, roughness: 0.90),
     (name: "chrome", colour: "c9ced4", vary: 0.02, roughness: 0.18, metal: true),
     (name: "headlight", colour: "fff3d0", vary: 0.0, roughness: 0.10, glow: 1.5),
+
+    // Buildings, until they have models of their own
+    (name: "light green paint", colour: "8ccf6c", vary: 0.02, roughness: 0.60),
+    (name: "dark green paint", colour: "2b7440", vary: 0.02, roughness: 0.60),
 ]

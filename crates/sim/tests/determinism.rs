@@ -7,7 +7,7 @@ use sim::*;
 /// What `busy()` comes to. It has to be this on every machine and in every
 /// build, the browser's included. If a change is meant to alter it, raise
 /// SAVE_VERSION and put the new number here.
-const BUSY: u64 = 0x7091dff7af33a387;
+const BUSY: u64 = 0x0cef35f2eb4c1b0c;
 
 #[test]
 fn a_known_game_comes_to_a_known_checksum() {
@@ -44,6 +44,9 @@ fn the_checksums_name_the_part_that_differs() {
     assert_eq!(differs(Command::AddPlayer { player: 3, name: "x".into(), company: None }), ["players"]);
     assert_eq!(differs(Command::PlaceIsland { cell: CellPos { x: 6, y: 6 }, spec: spec(8) }), ["terrain"]);
     assert_eq!(differs(Command::AddRoute { points: vec![Point::int(0, 0, 0), Point::int(4, 0, 0)] }), ["routes"]);
+    let city =
+        Command::PlaceCity { at: TilePos { x: 400, y: 336 }, spec: CitySpec { size: CitySize::Village, seed: 3 } };
+    assert_eq!(differs(city), ["terrain", "cities"]);
     assert_eq!(differs(Command::RemoveVehicle { vehicle: car }), ["vehicles"]);
 }
 

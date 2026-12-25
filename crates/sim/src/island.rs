@@ -263,6 +263,7 @@ struct Growing {
     width: i32,
     height: i32,
     biome: Biome,
+    elevation: Elevation,
     /// In whole voxels
     tops: Vec<i32>,
     materials: Vec<Material>,
@@ -336,6 +337,7 @@ impl Growing {
             width,
             height,
             biome: spec.biome,
+            elevation: spec.elevation,
             materials: vec![Material::SeaBed; grid.len()],
             tops,
             plants: vec![],
@@ -483,7 +485,7 @@ impl Growing {
             })
             .take(MAX_PLANTS_PER_CELL)
             .collect();
-        Cell::new(self.biome, heights, materials, plants).expect("an island grows whole cells")
+        Cell::new(self.biome, self.elevation, heights, materials, plants).expect("an island grows whole cells")
     }
 }
 

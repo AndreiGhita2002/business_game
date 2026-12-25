@@ -49,6 +49,7 @@ pub struct World {
     pub(crate) growing: Vec<GrowingIsland>,
     pub(crate) routes: Routes,
     pub(crate) vehicles: Vehicles,
+    pub(crate) cities: Cities,
     #[serde(skip)]
     events: Vec<Event>,
 }
@@ -76,16 +77,18 @@ pub struct Checksums {
     pub terrain: u64,
     pub routes: u64,
     pub vehicles: u64,
+    pub cities: u64,
 }
 
 impl Checksums {
-    pub fn parts(&self) -> [(&'static str, u64); 5] {
+    pub fn parts(&self) -> [(&'static str, u64); 6] {
         [
             ("core", self.core),
             ("players", self.players),
             ("terrain", self.terrain),
             ("routes", self.routes),
             ("vehicles", self.vehicles),
+            ("cities", self.cities),
         ]
     }
 
@@ -133,6 +136,7 @@ impl Simulation {
             growing: vec![],
             routes: Routes::default(),
             vehicles: Vehicles::default(),
+            cities: Cities::default(),
             events: Vec::new(),
         })
     }
@@ -245,6 +249,16 @@ impl Simulation {
         &self.world.vehicles
     }
 
+    pub fn cities(&self) -> &Cities {
+        &self.world.cities
+    }
+
+    /// What placing a city there would build, or `None` where it cannot go.
+    pub fn plan_city(&self, at: TilePos, spec: &CitySpec) -> Option<CityPlan> {
+        let World { terrain, cities, water_level, .. } = &self.world;
+        crate::cities::plan(terrain, cities, *water_level, at, spec)
+    }
+
     pub fn vehicle_pose(&self, id: VehicleId) -> Option<RoutePose> {
         let v = self.world.vehicles.get(id)?;
         Some(self.world.routes.get(v.route)?.pose(v.distance))
@@ -256,14 +270,26 @@ impl Simulation {
 
     pub fn checksums(&self) -> Checksums {
         // Taken apart by name, so that a new field cannot be forgotten here
-        let World { tick, seed, water_level, players, companies, terrain, growing, routes, vehicles, events: _ } =
-            &self.world;
+        let World {
+            tick,
+            seed,
+            water_level,
+            players,
+            companies,
+            terrain,
+            growing,
+            routes,
+            vehicles,
+            cities,
+            events: _,
+        } = &self.world;
         Checksums {
             core: hash(&(tick, seed, water_level)),
             players: hash(&(players, companies)),
             terrain: terrain.hash() ^ hash(growing).rotate_left(1),
             routes: hash(routes),
             vehicles: hash(vehicles),
+            cities: hash(cities),
         }
     }
 

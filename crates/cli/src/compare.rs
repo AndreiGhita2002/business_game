@@ -64,6 +64,7 @@ fn differences(a: &Simulation, b: &Simulation) -> Vec<String> {
         out.extend(differ.take(MOST));
     }
     pool("vehicles", a.vehicles(), b.vehicles(), &mut out);
+    pool("cities", a.cities(), b.cities(), &mut out);
     pool("companies", a.companies(), b.companies(), &mut out);
     if a.routes().len() != b.routes().len() {
         out.push(format!("routes: {} and {}", a.routes().len(), b.routes().len()));

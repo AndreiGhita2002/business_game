@@ -9,9 +9,13 @@ pub const MATERIALS_FILE: &str = "content/materials.ron";
 const MATERIALS: &str = include_str!("../../../content/materials.ron");
 
 /// The models that come with the game: what they are called, and their files.
-pub const MODELS: [(&str, &str); 2] = [
+pub const MODELS: [(&str, &str); 5] = [
     ("car.blue", include_str!("../../../content/models/car.blue.ron")),
     ("house", include_str!("../../../content/models/house.ron")),
+    // What stands in cities, plain boxes for now
+    ("residential.low", include_str!("../../../content/models/residential.low.ron")),
+    ("residential.high", include_str!("../../../content/models/residential.high.ron")),
+    ("commercial", include_str!("../../../content/models/commercial.ron")),
 ];
 
 /// Names a material in a voxel. 0 is air.

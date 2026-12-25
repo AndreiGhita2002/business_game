@@ -194,5 +194,5 @@ fn known_islands_come_out_the_same() {
         .collect();
     let mut h = Fnv::default();
     all.iter().for_each(|v| h.word(*v));
-    assert_eq!(h.finish(), 9050040379418916914, "{all:#018x?}");
+    assert_eq!(h.finish(), 16017515039913014737, "{all:#018x?}");
 }

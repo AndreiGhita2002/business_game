@@ -18,6 +18,7 @@ fn colour(m: Material) -> [i32; 3] {
         Material::Snow => [240, 245, 250],
         Material::Ice => [176, 214, 232],
         Material::SeaBed => [92, 110, 110],
+        Material::Road => [109, 110, 114],
     }
 }
 

@@ -5,7 +5,9 @@ use std::time::Instant;
 
 use content::Materials;
 use glam::{Quat, Vec2, Vec3};
-use render::{CAPTURE, Camera, Frame, Gpu, Look, ModelStore, Placed, Renderer, capture, number, vehicles};
+use render::{
+    CAPTURE, Camera, Frame, Gpu, Look, ModelStore, Placed, Renderer, Standing, buildings, capture, number, vehicles,
+};
 use sim::*;
 
 #[derive(clap::Args)]
@@ -62,6 +64,9 @@ pub struct Args {
     /// Put a house and some cars in the middle
     #[arg(long)]
     props: bool,
+    /// Put a city in the middle: village, town or city
+    #[arg(long)]
+    city: Option<String>,
     /// Draw this many frames first, and say how long they took
     #[arg(long, default_value_t = 0)]
     bench: u32,
@@ -83,7 +88,7 @@ pub fn named<T: Copy + std::fmt::Debug>(all: &[T], name: &str) -> Result<T, Stri
 }
 
 pub fn run(args: &Args) -> Result<(), String> {
-    let sim = match &args.save {
+    let mut sim = match &args.save {
         Some(path) => sim::load(&crate::read(path)?).map_err(|e| format!("{}: {e}", path.display()))?.0,
         None => {
             let mut spec = IslandSpec::random(args.seed);
@@ -99,6 +104,16 @@ pub fn run(args: &Args) -> Result<(), String> {
             Simulation::new(&WorldSettings { first_island: Some(spec), ..WorldSettings::ocean(args.seed) })
         }
     };
+    if let Some(size) = &args.city {
+        let spec = CitySpec { size: named(&CitySize::ALL, size)?, seed: args.seed as u32 };
+        let (w, h) = sim.terrain().size();
+        let command = Command::PlaceCity { at: TilePos::of(w / 2, h / 2), spec };
+        sim.step(&[StampedCommand { tick: sim.tick(), player: 0, sequence: u32::MAX, command }]);
+        if sim.cities().is_empty() {
+            return Err(Reject::InvalidCity.message().into());
+        }
+    }
+    let sim = sim;
     let terrain = sim.terrain();
     let cells: Vec<CellPos> =
         terrain.land().map(|(c, _)| c).take(if args.save.is_some() { 4 } else { usize::MAX }).collect();
@@ -118,6 +133,9 @@ pub fn run(args: &Args) -> Result<(), String> {
     let mut renderer = Renderer::new(&gpu, CAPTURE, &Materials::built_in(), terrain);
     let setup = start.elapsed();
     let mut models = vehicles(&sim, &renderer.models, 0.0);
+    let built = sim.cities().iter().flat_map(|(_, c)| &c.buildings);
+    let built: Vec<_> = built.map(|b| Standing::new(terrain, b)).collect();
+    models.extend(buildings(&built, &renderer.models));
     if args.props {
         models.extend(props(&renderer.models, middle, ground));
     }
