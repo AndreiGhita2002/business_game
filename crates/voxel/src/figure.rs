@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::f32::consts::FRAC_PI_2;
 use std::fmt;
 
 use content::{MaterialId, Materials};
@@ -8,14 +9,76 @@ use serde::{Deserialize, Serialize};
 use crate::{VoxelHit, VoxelModel};
 
 pub const MAX_PARTS: usize = 64;
+/// How many structure blocks a part can have.
+pub const MAX_BLOCKS: usize = 64;
+/// How big a model's voxels can be, where 1 is the size of the ground's.
+pub const VOXEL_SIZES: std::ops::RangeInclusive<f32> = 0.125..=4.0;
+/// The most that a weight can be.
+pub const MAX_WEIGHT: u32 = 1000;
 
 /// A model made of parts that hang on one another: a car and its wheels.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Figure {
+    /// How big one of its voxels is in the world. What is put in its structure
+    /// blocks takes the same size, whatever its own is.
+    pub voxel_size: f32,
+    /// Set for what goes in place of a structure block
+    pub module: Option<Module>,
     /// A part always comes after the one it hangs on
     parts: Vec<FigurePart>,
     /// The same shape under another name, with some materials swapped
     pub variants: BTreeMap<String, BTreeMap<String, String>>,
+}
+
+impl Default for Figure {
+    fn default() -> Figure {
+        Figure { voxel_size: 1.0, module: None, parts: vec![], variants: BTreeMap::new() }
+    }
+}
+
+/// What makes a model one of those that a structure block is replaced with.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Module {
+    /// The name on the structure blocks it can replace
+    pub block: String,
+    /// How often it is picked, against the others for that name. At 0 never.
+    #[serde(default = "one")]
+    pub weight: u32,
+    /// The middle of the voxel that lands where the structure block was, from
+    /// the figure's origin
+    #[serde(default = "first_voxel")]
+    pub joint: [f32; 3],
+}
+
+fn one() -> u32 {
+    1
+}
+
+fn first_voxel() -> [f32; 3] {
+    [0.5; 3]
+}
+
+impl Module {
+    pub fn new(block: &str) -> Module {
+        Module { block: block.into(), weight: one(), joint: first_voxel() }
+    }
+}
+
+/// A place in a model where one of several others goes when it is built.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StructureBlock {
+    /// Any module with this name can go here
+    pub name: String,
+    /// Which voxel of the part it is. May be outside the part's box.
+    pub at: [i32; 3],
+    /// Quarter turns to the left that the module gets
+    #[serde(default)]
+    pub turn: u8,
+    /// How often nothing goes here, against the weights of the modules
+    #[serde(default)]
+    pub nothing: u32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -31,11 +94,31 @@ pub struct FigurePart {
     pub turn: Quat,
     /// Rolls about its own y axis as the vehicle moves
     pub wheel: bool,
+    pub blocks: Vec<StructureBlock>,
 }
 
 impl FigurePart {
     pub fn new(name: &str, model: VoxelModel, pivot: Vec3) -> FigurePart {
-        FigurePart { name: name.into(), model, pivot, parent: None, at: Vec3::ZERO, turn: Quat::IDENTITY, wheel: false }
+        FigurePart {
+            name: name.into(),
+            model,
+            pivot,
+            parent: None,
+            at: Vec3::ZERO,
+            turn: Quat::IDENTITY,
+            wheel: false,
+            blocks: vec![],
+        }
+    }
+
+    /// Another box round the same voxels, which stay where they are in the
+    /// world. `by` is how far they move in the box.
+    pub fn rebox(&mut self, size: [i32; 3], by: [i32; 3]) {
+        self.model = self.model.resized(size, by);
+        self.pivot += Vec3::from(by.map(|v| v as f32));
+        for b in &mut self.blocks {
+            b.at = std::array::from_fn(|a| b.at[a] + by[a]);
+        }
     }
 
     pub fn parent(&self) -> Option<usize> {
@@ -62,9 +145,17 @@ fn wrong<T>(what: impl Into<String>) -> Result<T, ModelError> {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct File {
+    #[serde(default = "ordinary_size")]
+    voxel_size: f32,
+    #[serde(default)]
+    module: Option<Module>,
     #[serde(default)]
     variants: BTreeMap<String, BTreeMap<String, String>>,
     parts: Vec<FilePart>,
+}
+
+fn ordinary_size() -> f32 {
+    1.0
 }
 
 #[derive(Serialize, Deserialize)]
@@ -82,6 +173,8 @@ struct FilePart {
     turn: [f32; 3],
     #[serde(default)]
     wheel: bool,
+    #[serde(default)]
+    blocks: Vec<StructureBlock>,
     materials: BTreeMap<char, String>,
     /// From the bottom up. In each, rows along y, and in each row voxels along
     /// x. A full stop is air.
@@ -192,6 +285,18 @@ impl Figure {
         out
     }
 
+    /// Every structure block: its part, its number there, the middle of it in
+    /// the figure's space and how what goes there is turned.
+    pub fn blocks(&self) -> impl Iterator<Item = (usize, usize, Vec3, Quat)> {
+        self.poses(0.0).into_iter().zip(&self.parts).enumerate().flat_map(|(part, ((at, turn), p))| {
+            p.blocks.iter().enumerate().map(move |(i, b)| {
+                let middle = Vec3::from(b.at.map(|v| v as f32 + 0.5));
+                let quarter = Quat::from_rotation_z(b.turn as f32 * FRAC_PI_2);
+                (part, i, at + turn * (middle - p.pivot), turn * quarter)
+            })
+        })
+    }
+
     /// The first part and voxel along a ray in the figure's space.
     pub fn cast(&self, origin: Vec3, direction: Vec3) -> Option<(usize, VoxelHit)> {
         let hits = self.poses(0.0).into_iter().zip(&self.parts).enumerate().filter_map(|(i, ((at, turn), p))| {
@@ -236,20 +341,39 @@ impl Figure {
                 parent: p.parent,
                 pivot: p.pivot.to_array(),
                 at: p.at.to_array(),
-                turn: [x, y, z].map(|v| (v.to_degrees() * 1000.0).round() / 1000.0),
+                // The nought makes one out of a -0
+                turn: [x, y, z].map(|v| (v.to_degrees() * 1000.0).round() / 1000.0 + 0.0),
                 wheel: p.wheel,
+                blocks: p.blocks.clone(),
                 materials: letters.into_iter().map(|(id, c)| (c, names[&id].to_string())).collect(),
                 layers,
             }
         });
-        let file = File { variants: self.variants.clone(), parts: parts.collect() };
+        let file = File {
+            voxel_size: self.voxel_size,
+            module: self.module.clone(),
+            variants: self.variants.clone(),
+            parts: parts.collect(),
+        };
         ron::ser::to_string_pretty(&file, ron::ser::PrettyConfig::new().depth_limit(5)).expect("a model can be written")
     }
 
     pub fn read(text: &str, materials: &Materials) -> Result<Figure, ModelError> {
         let file: File = ron::from_str(text).map_err(|e| ModelError(e.to_string()))?;
-        let mut figure = Figure { variants: file.variants, ..Figure::default() };
-        if file.parts.is_empty() {
+        let File { voxel_size, module, variants, parts } = file;
+        if !VOXEL_SIZES.contains(&voxel_size) {
+            return wrong(format!("voxel_size goes from {} to {}", VOXEL_SIZES.start(), VOXEL_SIZES.end()));
+        }
+        if let Some(m) = &module {
+            if m.joint.iter().any(|v| !v.is_finite() || v.abs() > 10_000.0) || m.weight > MAX_WEIGHT {
+                return wrong("module: a number is out of range");
+            }
+            if m.block.is_empty() {
+                return wrong("module: the structure block it is for needs a name");
+            }
+        }
+        let mut figure = Figure { voxel_size, module, variants, parts: vec![] };
+        if parts.is_empty() {
             return wrong("a model needs at least one part");
         }
         for swaps in figure.variants.values() {
@@ -257,11 +381,20 @@ impl Figure {
                 return wrong(format!("there is no material \"{name}\""));
             }
         }
-        for p in file.parts {
+        for p in parts {
             let bad = |what: String| wrong(format!("part \"{}\": {what}", p.name));
             let numbers = [p.pivot, p.at, p.turn];
             if numbers.iter().flatten().any(|v| !v.is_finite() || v.abs() > 10_000.0) {
                 return bad("a number is out of range".into());
+            }
+            if p.blocks.len() > MAX_BLOCKS {
+                return bad(format!("at most {MAX_BLOCKS} structure blocks"));
+            }
+            for b in &p.blocks {
+                let far = b.at.iter().any(|v| !(-512..=512).contains(v));
+                if b.name.is_empty() || far || b.turn > 3 || b.nothing > MAX_WEIGHT {
+                    return bad(format!("structure block \"{}\": no name, or a number is out of range", b.name));
+                }
             }
             let mut ids = BTreeMap::new();
             for (c, name) in &p.materials {
@@ -298,6 +431,7 @@ impl Figure {
                 at: Vec3::from(p.at),
                 turn: Quat::from_euler(EulerRot::ZYX, z, y, x),
                 wheel: p.wheel,
+                blocks: p.blocks,
                 ..FigurePart::new(&p.name, model, Vec3::from(p.pivot))
             };
             // Only on an earlier part, which rules out going in circles
@@ -310,7 +444,6 @@ impl Figure {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::f32::consts::FRAC_PI_2;
 
     fn cube(name: &str) -> FigurePart {
         let mut m = VoxelModel::new(2, 2, 2);
@@ -391,13 +524,18 @@ mod tests {
         let materials = Materials::built_in();
         let mut f = arm();
         f.variants.insert("mossy".into(), [("Grass".into(), "Moss".into())].into());
+        f.voxel_size = 0.5;
+        f.module = Some(Module { weight: 3, joint: [1.5, -2.5, 0.5], ..Module::new("arms") });
+        let block = StructureBlock { name: "hat".into(), at: [0, -1, 2], turn: 3, nothing: 2 };
+        f.part_mut(1).unwrap().blocks.push(block);
         let text = f.write(&materials);
         let back = Figure::read(&text, &materials).unwrap();
         assert_eq!(back.write(&materials), text);
-        assert_eq!(back.variants, f.variants);
+        assert_eq!((&back.variants, back.voxel_size, &back.module), (&f.variants, 0.5, &f.module));
         for (a, b) in f.parts().iter().zip(back.parts()) {
             assert_eq!((&a.name, &a.model, a.parent, a.pivot, a.at), (&b.name, &b.model, b.parent, b.pivot, b.at));
             assert!(a.turn.angle_between(b.turn) < 1e-3);
+            assert_eq!(a.blocks, b.blocks);
         }
         let mossy = back.repainted(&f.variants["mossy"], &materials);
         assert_eq!(mossy.parts()[0].model.get([0; 3]), materials.need("Moss"));
@@ -405,7 +543,7 @@ mod tests {
 
     #[test]
     fn the_models_that_come_with_the_game_are_good() {
-        for (name, text) in content::MODELS {
+        for (name, text) in content::MODELS.iter().copied() {
             Figure::read(text, &Materials::built_in()).unwrap_or_else(|e| panic!("{name}: {e}"));
         }
     }
@@ -422,6 +560,12 @@ mod tests {
         assert!(
             why("name: \"x\", pivot: (0, 0, 0), materials: {'a': \"Cheese\"}, layers: [[\"a\"]]").contains("Cheese")
         );
+        let block = |b: &str| why(&format!("{base}, blocks: [({b})], layers: [[\"a\"]]"));
+        assert!(block("name: \"\", at: (0, 0, 0)").contains("no name"));
+        assert!(block("name: \"roof\", at: (0, 0, 0), turn: 4").contains("\"roof\""));
+        let whole = |extra: &str| Figure::read(&format!("({extra}, parts: [])"), &materials).unwrap_err().0;
+        assert!(whole("voxel_size: 0.0").contains("voxel_size") && whole("voxel_size: NaN").contains("voxel_size"));
+        assert!(whole("module: Some((block: \"\"))").contains("needs a name"));
         assert!(Figure::read("(parts: [])", &materials).is_err());
     }
 

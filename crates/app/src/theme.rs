@@ -7,6 +7,14 @@ pub const ACCENT: Color32 = Color32::from_rgb(242, 184, 75);
 pub const GOOD: Color32 = Color32::from_rgb(120, 200, 120);
 pub const BAD: Color32 = Color32::from_rgb(236, 110, 92);
 pub const QUIET: Color32 = Color32::from_rgb(160, 176, 186);
+/// Behind a model that is being built
+pub const STUDIO: Color32 = Color32::from_rgb(52, 62, 72);
+/// Structure blocks, about as they are in materials.ron
+pub const BLOCK: Color32 = Color32::from_rgb(226, 140, 232);
+/// Behind words over a picture
+pub const SHADE: Color32 = Color32::from_rgba_premultiplied(10, 15, 19, 190);
+/// Over the voxels a click would change
+pub const TOUCHED: Color32 = Color32::from_rgba_premultiplied(97, 74, 30, 90);
 const PANEL: Color32 = Color32::from_rgba_premultiplied(20, 30, 38, 236);
 const RAISED: Color32 = Color32::from_rgb(44, 60, 72);
 const HOVERED: Color32 = Color32::from_rgb(60, 80, 95);

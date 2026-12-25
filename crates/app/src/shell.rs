@@ -1,5 +1,5 @@
 //! The window, the GPU surface and the event loop. Knows nothing about the
-//! game beyond the handful of calls it makes on [`Game`].
+//! game beyond the handful of calls it makes on [`App`].
 
 use std::sync::Arc;
 
@@ -9,7 +9,7 @@ use winit::event::{DeviceEvent, DeviceId, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy};
 use winit::window::{Window, WindowId};
 
-use crate::game::Game;
+use crate::app::App;
 
 struct Ready {
     window: Arc<Window>,
@@ -35,7 +35,7 @@ struct Running {
     ready: Ready,
     egui: egui_winit::State,
     painter: egui_wgpu::Renderer,
-    game: Game,
+    app: App,
 }
 
 pub fn run() {
@@ -145,9 +145,9 @@ impl ApplicationHandler<Wake> for Shell {
                     ready.config.format,
                     egui_wgpu::RendererOptions::default(),
                 );
-                let game = Game::new(&ready.gpu, ready.config.format, egui.egui_ctx());
+                let app = App::new(&ready.gpu, ready.config.format, egui.egui_ctx());
                 ready.window.request_redraw();
-                self.running = Some(Running { ready: *ready, egui, painter, game });
+                self.running = Some(Running { ready: *ready, egui, painter, app });
             }
             Wake::Failed(message) => {
                 log::error!("{message}");
@@ -171,13 +171,13 @@ impl ApplicationHandler<Wake> for Shell {
                 running.frame();
                 running.ready.window.request_redraw();
             }
-            _ => running.game.window_event(&event, response.consumed),
+            _ => running.app.window_event(&event, response.consumed),
         }
     }
 
     fn device_event(&mut self, _: &ActiveEventLoop, _: DeviceId, event: DeviceEvent) {
         if let (Some(running), DeviceEvent::MouseMotion { delta }) = (&mut self.running, event) {
-            running.game.mouse_motion(delta.0 as f32, delta.1 as f32);
+            running.app.mouse_motion(delta.0 as f32, delta.1 as f32);
         }
     }
 }
@@ -211,11 +211,11 @@ impl Running {
 
         let input = self.egui.take_egui_input(&ready.window);
         let context = self.egui.egui_ctx().clone();
-        let output = context.run_ui(input, |ui| self.game.ui(&ready.gpu, ui, size));
+        let mut output = context.run_ui(input, |ui| self.app.ui(&ready.gpu, &mut self.painter, ui, size));
         self.egui.handle_platform_output(&ready.window, output.platform_output);
         let paint_jobs = context.tessellate(output.shapes, output.pixels_per_point);
 
-        self.game.draw(&ready.gpu, &view, size);
+        self.app.draw(&ready.gpu, &view, size);
 
         let gpu = &ready.gpu;
         for (id, deltas) in &output.textures_delta.set {
@@ -246,6 +246,8 @@ impl Running {
         for id in &output.textures_delta.free {
             self.painter.free_texture(id);
         }
+        // egui wants to be told that they were dealt with
+        output.textures_delta.clear();
         ready.window.pre_present_notify();
         gpu.queue.present(texture);
     }

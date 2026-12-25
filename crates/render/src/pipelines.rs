@@ -210,7 +210,7 @@ impl Pipelines {
         let placed = Some(wgpu::VertexBufferLayout {
             array_stride: size_of_val(&Placed::zeroed()) as u64,
             step_mode: wgpu::VertexStepMode::Instance,
-            attributes: &wgpu::vertex_attr_array![1 => Float32x4, 2 => Float32x4],
+            attributes: &wgpu::vertex_attr_array![1 => Float32x4, 2 => Float32x4, 3 => Float32],
         });
         let far_buffers = [Some(wgpu::VertexBufferLayout {
             array_stride: size_of::<FarPlant>() as u64,

@@ -23,7 +23,7 @@ pub use capture::{capture, read_back};
 pub use gpu::Gpu;
 pub use models::{ModelId, ModelStore, Placed};
 pub use pipelines::heights_source;
-pub use renderer::{Frame, Highlight, Renderer, Stats};
+pub use renderer::{Frame, Highlight, Renderer, Stats, Studio};
 pub use vehicles::{number, vehicle_at, vehicles};
 
 use serde::{Deserialize, Serialize};

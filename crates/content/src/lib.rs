@@ -8,24 +8,10 @@ use serde::Deserialize;
 pub const MATERIALS_FILE: &str = "content/materials.ron";
 const MATERIALS: &str = include_str!("../../../content/materials.ron");
 
-/// The models that come with the game: what they are called, and their files.
-pub const MODELS: [(&str, &str); 14] = [
-    ("car.blue", include_str!("../../../content/models/car.blue.ron")),
-    ("house", include_str!("../../../content/models/house.ron")),
-    // What stands in cities, plain boxes for now: each kind in each shape
-    ("residential.low.1x1", include_str!("../../../content/models/residential.low.1x1.ron")),
-    ("residential.low.2x1", include_str!("../../../content/models/residential.low.2x1.ron")),
-    ("residential.low.2x2", include_str!("../../../content/models/residential.low.2x2.ron")),
-    ("residential.low.corner", include_str!("../../../content/models/residential.low.corner.ron")),
-    ("residential.high.1x1", include_str!("../../../content/models/residential.high.1x1.ron")),
-    ("residential.high.2x1", include_str!("../../../content/models/residential.high.2x1.ron")),
-    ("residential.high.2x2", include_str!("../../../content/models/residential.high.2x2.ron")),
-    ("residential.high.corner", include_str!("../../../content/models/residential.high.corner.ron")),
-    ("commercial.1x1", include_str!("../../../content/models/commercial.1x1.ron")),
-    ("commercial.2x1", include_str!("../../../content/models/commercial.2x1.ron")),
-    ("commercial.2x2", include_str!("../../../content/models/commercial.2x2.ron")),
-    ("commercial.corner", include_str!("../../../content/models/commercial.corner.ron")),
-];
+pub const MODELS_FOLDER: &str = "content/models";
+
+// Every file in the folder, by build.rs
+include!(concat!(env!("OUT_DIR"), "/models.rs"));
 
 /// Names a material in a voxel. 0 is air.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]

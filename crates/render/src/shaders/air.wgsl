@@ -294,10 +294,39 @@ fn sea(uv: vec2<f32>, direction: vec3<f32>, distance: f32, behind: f32) -> vec3<
     return mix(c, vec3<f32>(0.86, 0.90, 0.92) * light, clamp(foam, 0.0, 1.0) * 0.62);
 }
 
+// How much of a line every `apart` voxels is in a pixel.
+fn ruled(p: vec2<f32>, apart: f32, pixel: vec2<f32>) -> f32 {
+    let off = abs(fract(p / apart + 0.5) - 0.5) * apart;
+    let lines = 1.0 - smoothstep(vec2<f32>(0.0), pixel * 1.5, off);
+    // Closer together than pixels they would only flicker
+    let seen = 1.0 - smoothstep(vec2<f32>(0.15), vec2<f32>(0.45), pixel / apart);
+    return max(lines.x * seen.x, lines.y * seen.y);
+}
+
+// Where models are built: nothing but the model, and squares at its feet that
+// can be seen through from below.
+fn studio(uv: vec2<f32>, direction: vec3<f32>, solid: f32) -> vec3<f32> {
+    let steep = select(min(direction.z, -1e-4), max(direction.z, 1e-4), direction.z >= 0.0);
+    let t = -g.camera.z / steep;
+    let p = g.camera.xy + direction.xy * t;
+    let pixel = max(fwidth(p), vec2<f32>(1e-4));
+    var c = g.studio.rgb * (1.0 + 0.25 * direction.z);
+    if solid < FAR { c = textureSampleLevel(scene, smooth_sampler, uv, 0.0).rgb; }
+    if t <= 0.0 || t > solid + 0.02 { return c; }
+    let near = 1.0 - smoothstep(60.0, 260.0, length(p));
+    let lines = max(ruled(p, 1.0, pixel) * 0.10, ruled(p, 8.0, pixel) * 0.30) * near;
+    c = mix(c, vec3<f32>(0.8), lines);
+    // x in red and y in green, from the origin
+    let axes = (1.0 - smoothstep(vec2<f32>(0.0), pixel * 2.0, abs(p.yx))) * step(vec2<f32>(0.0), p) * near;
+    c = mix(c, vec3<f32>(0.75, 0.10, 0.08), axes.x * 0.8);
+    return mix(c, vec3<f32>(0.12, 0.55, 0.12), axes.y * 0.8);
+}
+
 @fragment
 fn air_fragment(in: Screen) -> @location(0) vec4<f32> {
     let direction = looking(in.uv);
     let solid = solid_distance(in.uv);
+    if g.options.x != 0u { return vec4<f32>(studio(in.uv, direction, solid), 1.0); }
     let surface = plane(direction, g.world.z);
     var c: vec3<f32>;
     var distance = min(solid, surface);

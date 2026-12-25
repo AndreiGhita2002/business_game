@@ -37,11 +37,6 @@ impl Rig {
         self.now.focus
     }
 
-    pub fn look_at(&mut self, focus: Vec3, distance: f32) {
-        self.aim.focus = focus;
-        self.aim.distance = distance;
-    }
-
     pub fn key(&mut self, key: KeyCode, down: bool) {
         if down {
             self.keys.insert(key)

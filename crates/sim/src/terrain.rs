@@ -185,6 +185,15 @@ impl Terrain {
         }
     }
 
+    /// Out of cells made elsewhere, for worlds that no game is played in. What
+    /// lies outside is left out.
+    pub fn from_cells(cells_x: i32, cells_y: i32, land: impl IntoIterator<Item = (CellPos, Cell)>) -> Terrain {
+        let mut terrain = Terrain::ocean(cells_x, cells_y);
+        let inside = land.into_iter().filter(|(c, _)| terrain.contains_cell(*c)).collect();
+        terrain.land = inside;
+        terrain
+    }
+
     pub fn cells(&self) -> (i32, i32) {
         (self.cells_x, self.cells_y)
     }

@@ -58,8 +58,9 @@ pub fn vehicle_at(
 ) -> Option<(VehicleId, f32)> {
     let hits = stances(sim, fraction).filter_map(|(id, v, at, turn, _)| {
         let back = turn.inverse();
-        let (_, hit) = models.figure(&v.model).cast(back * (origin - at), back * direction)?;
-        Some((id, hit.t))
+        let figure = models.figure(&v.model);
+        let (_, hit) = figure.cast(back * (origin - at) / figure.voxel_size, back * direction)?;
+        Some((id, hit.t * figure.voxel_size))
     });
     hits.min_by(|a, b| a.1.total_cmp(&b.1))
 }

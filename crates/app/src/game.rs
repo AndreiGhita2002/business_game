@@ -2,7 +2,7 @@
 //! shows it.
 
 use content::Materials;
-use glam::{Vec2, Vec3};
+use glam::Vec2;
 use render::{
     Camera, Frame, Gpu, Highlight, ModelId, Placed, Renderer, Standing, buildings, number, vehicle_at, vehicles,
 };
@@ -15,19 +15,19 @@ use web_time::Instant;
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::keyboard::{KeyCode, PhysicalKey};
 
-use crate::editor::{self, Editor};
 use crate::panels::{Panels, Wish};
 use crate::prefs::{self, Prefs};
 use crate::rig::Rig;
-use crate::storage::{Reply, Storage, clean};
+use crate::storage::{MODEL_ENDING, Reply, Storage, clean, model_file, model_name};
 use crate::theme;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::watched::Watched;
 
 /// How much of a picture's time may go to growing islands, in seconds
 const SPARE_TIME: f32 = 0.007;
 /// How many cells of new land are taken in between two pictures
 const CELLS_A_FRAME: usize = 2;
 const SAVE_ENDING: &str = ".bgsave";
-const MODEL_ENDING: &str = ".ron";
 /// A frame that took longer than this counts as this long, so that nothing
 /// leaps after the window was away
 const LONGEST_FRAME: f32 = 0.25;
@@ -39,17 +39,17 @@ pub struct Game {
     renderer: Renderer,
     rig: Rig,
     panels: Panels,
-    editor: Option<Editor>,
     storage: Storage,
     prefs: Prefs,
     saved_prefs: Prefs,
     prefs_changed: Option<Instant>,
     /// The player's own models have been asked for
     models_read: bool,
+    /// The model builder has been asked for
+    leaving: bool,
 
     mouse: Vec2,
     clicked: bool,
-    shift: bool,
     command: bool,
     last: Instant,
     /// Seconds that the picture has been moving
@@ -95,8 +95,7 @@ fn ground(sim: &Simulation, p: Vec2) -> f32 {
 }
 
 impl Game {
-    pub fn new(gpu: &Gpu, format: wgpu::TextureFormat, context: &egui::Context) -> Game {
-        theme::apply(context);
+    pub fn new(gpu: &Gpu, format: wgpu::TextureFormat) -> Game {
         let session = Session::single_player(Simulation::new(&WorldSettings::new(8)));
         let materials = Materials::built_in();
         let renderer = Renderer::new(gpu, format, &materials, session.sim().terrain());
@@ -112,15 +111,14 @@ impl Game {
             renderer,
             rig,
             panels: Panels { save_name: "My world".into(), ..Panels::default() },
-            editor: None,
             storage,
             prefs: Prefs::default(),
             saved_prefs: Prefs::default(),
             prefs_changed: None,
             models_read: false,
+            leaving: false,
             mouse: Vec2::ZERO,
             clicked: false,
-            shift: false,
             command: false,
             last: Instant::now(),
             time: 0.0,
@@ -148,7 +146,6 @@ impl Game {
         let sim = self.session.sim();
         self.buildings = sim.cities().iter().flat_map(|(_, c)| standing(sim, &c.buildings)).collect();
         self.panels.vehicle = None;
-        self.editor = None;
         self.renderer.set_terrain(gpu, self.session.sim().terrain());
         self.rig = Rig::over(middle_of_land(self.session.sim()));
     }
@@ -177,7 +174,6 @@ impl Game {
             }),
             WindowEvent::PinchGesture { delta, .. } => self.rig.zoom(*delta as f32 * 8.0),
             WindowEvent::ModifiersChanged(m) => {
-                self.shift = m.state().shift_key();
                 self.command = m.state().super_key() || m.state().control_key();
             }
             WindowEvent::Focused(false) => self.rig.let_go(),
@@ -220,11 +216,6 @@ impl Game {
                     spec.rotation = (spec.rotation + 1) % 4;
                 }
             }
-            KeyCode::KeyZ if self.command => {
-                if let Some(e) = &mut self.editor {
-                    if self.shift { e.redo() } else { e.undo() }
-                }
-            }
             KeyCode::Escape if self.placing() => self.stop_placing(),
             KeyCode::Escape => (self.panels.vehicle, self.panels.open) = (None, None),
             KeyCode::F5 => self.save(),
@@ -242,6 +233,26 @@ impl Game {
         self.storage.save(&format!("saves/{name}{SAVE_ENDING}"), self.session.save());
     }
 
+    /// Whether the player wants to go to the model builder.
+    pub fn is_leaving(&mut self) -> bool {
+        std::mem::take(&mut self.leaving)
+    }
+
+    /// Back from the model builder, with the models as they are now.
+    pub fn come_back(&mut self, gpu: &Gpu, models: voxel::Library) {
+        self.rig.let_go();
+        // Read by the builder, and maybe changed or deleted since
+        self.models_read = true;
+        self.renderer.set_library(gpu, models, &self.materials);
+        self.last = Instant::now();
+    }
+
+    /// Nothing is held any more once another view has the window.
+    pub fn leave(&mut self) {
+        self.rig.let_go();
+        self.clicked = false;
+    }
+
     /// Everything between two pictures, and the interface over them.
     pub fn ui(&mut self, gpu: &Gpu, ui: &mut egui::Ui, size: [u32; 2]) {
         let whole = self.last.elapsed().as_secs_f32();
@@ -255,12 +266,8 @@ impl Game {
         }
         self.keep_prefs();
         #[cfg(not(target_arch = "wasm32"))]
-        if let Some(read) = self.watched.materials() {
+        if let Some(read) = self.watched.materials(&self.materials) {
             match read {
-                Ok(m) if !m.follows(&self.materials) => {
-                    let why = "materials were removed or moved about: start the game again to see that";
-                    self.panels.tell(why, theme::BAD);
-                }
                 Ok(m) => {
                     self.renderer.set_materials(gpu, &m);
                     self.materials = m;
@@ -288,7 +295,6 @@ impl Game {
         self.models = vehicles(sim, &self.renderer.models, self.session.fraction());
         self.models.extend(buildings(&self.buildings, &self.renderer.models));
         self.point(size);
-        self.show_editor(gpu, ui);
         self.panels.stats = self.renderer.stats;
         self.panels.passes = self.renderer.pass_times();
         for wish in self.panels.show(ui, &self.session, &mut self.prefs, self.wind) {
@@ -398,10 +404,6 @@ impl Game {
         if !self.clicked {
             return;
         }
-        if let Some(e) = &mut self.editor {
-            e.click(origin, way, self.shift);
-            return;
-        }
         let hit = vehicle_at(sim, &self.renderer.models, self.session.fraction(), origin, way);
         // Not one that is behind a hill
         let hill = self.renderer.heights().cast(origin, way, f32::INFINITY).map_or(f32::INFINITY, |h| h.t);
@@ -441,52 +443,6 @@ impl Game {
         }
     }
 
-    fn show_editor(&mut self, gpu: &Gpu, ui: &mut egui::Ui) {
-        let Some(e) = &mut self.editor else { return };
-        let names: Vec<String> =
-            self.renderer.models.names().filter(|n| *n != editor::SHOWN_AS).map(String::from).collect();
-        let mut wish = None;
-        let tall = ui.ctx().content_rect().height() - 110.0;
-        egui::Window::new("Model")
-            .title_bar(false)
-            .anchor(egui::Align2::RIGHT_TOP, [-12.0, 52.0])
-            .resizable(false)
-            .show(ui.ctx(), |ui| {
-                egui::ScrollArea::vertical().max_height(tall).min_scrolled_height(tall).show(ui, |ui| {
-                    ui.set_width(310.0);
-                    wish = e.panel(ui, &self.materials, &names);
-                });
-            });
-        if std::mem::take(&mut e.changed) {
-            // Its variants would be shown under their own names, over the real ones
-            let mut shown = e.figure.clone();
-            shown.variants.clear();
-            self.renderer.set_figure(gpu, editor::SHOWN_AS, shown, &self.materials);
-        }
-        self.models.extend(self.renderer.models.place_figure(editor::SHOWN_AS, e.at, glam::Quat::IDENTITY, 0.0));
-        let at = e.at;
-        match wish {
-            Some(editor::Wish::Close) => self.editor = None,
-            Some(editor::Wish::Open(name)) => {
-                let figure = self.renderer.models.figure(&name).clone();
-                self.editor = Some(Editor::open(&name, figure, at));
-            }
-            Some(editor::Wish::Save { name, text }) => {
-                let name = clean(&name);
-                if name.is_empty() {
-                    self.panels.tell("Give it a name first.", theme::BAD);
-                    return;
-                }
-                e.name = name.clone();
-                self.renderer.set_figure(gpu, &name, e.figure.clone(), &self.materials);
-                self.storage.save(&format!("models/{name}{MODEL_ENDING}"), text.clone().into_bytes());
-                #[cfg(target_arch = "wasm32")]
-                self.storage.download(&format!("{name}{MODEL_ENDING}"), text.as_bytes());
-            }
-            None => {}
-        }
-    }
-
     fn grant(&mut self, gpu: &Gpu, wish: Wish) {
         match wish {
             Wish::Send(c) => {
@@ -513,13 +469,7 @@ impl Game {
                 #[cfg(target_arch = "wasm32")]
                 self.storage.pick();
             }
-            Wish::OpenEditor => {
-                let f = self.rig.focus();
-                let at = Vec3::new(f.x.round(), f.y.round(), ground(self.session.sim(), f.truncate()) + 2.0);
-                self.editor = Some(Editor::new(at));
-                self.panels.open = None;
-                self.rig.look_at(at, 45.0);
-            }
+            Wish::OpenBuilder => self.leaving = true,
             Wish::AddCars(n) => self.add_cars(n),
             Wish::Settle(n) => {
                 let seed = self.session.sim().tick() ^ self.session.sim().seed();
@@ -539,17 +489,12 @@ impl Game {
                 // Every model, the first time round
                 if !std::mem::replace(&mut self.models_read, true) {
                     for name in of("models/", MODEL_ENDING) {
-                        self.storage.load(&format!("models/{name}{MODEL_ENDING}"));
+                        self.storage.load(&model_file(&name));
                     }
                 }
             }
             Reply::Saved { name } if name == prefs::FILE => {}
-            Reply::Saved { name } => {
-                if name.starts_with("models/")
-                    && let Some(e) = &mut self.editor
-                {
-                    e.saved();
-                }
+            Reply::Saved { .. } => {
                 self.panels.tell("Saved.", theme::GOOD);
                 self.storage.list();
             }
@@ -576,7 +521,7 @@ impl Game {
     }
 
     fn read_model(&mut self, gpu: &Gpu, file: &str, bytes: &[u8]) {
-        let name = file.rsplit('/').next().unwrap_or(file).trim_end_matches(MODEL_ENDING);
+        let name = model_name(file);
         match voxel::Figure::read(&String::from_utf8_lossy(bytes), &self.materials) {
             Ok(figure) => self.renderer.set_figure(gpu, name, figure, &self.materials),
             Err(e) => self.panels.tell(format!("{name}: {e}"), theme::BAD),
@@ -617,31 +562,8 @@ impl Game {
             highlight: self.highlight.as_ref(),
             grid: self.panels.grid,
             mesh_budget: 0.004,
+            studio: None,
         };
         self.renderer.draw(gpu, sim.terrain(), view, size, &frame);
-    }
-}
-
-/// The materials file, looked at again whenever it is written, when the game
-/// was started from its source.
-#[cfg(not(target_arch = "wasm32"))]
-#[derive(Default)]
-struct Watched {
-    seen: Option<std::time::SystemTime>,
-    looked: Option<Instant>,
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-impl Watched {
-    fn materials(&mut self) -> Option<Result<Materials, String>> {
-        if self.looked.is_some_and(|l| l.elapsed().as_secs_f32() < 0.5) {
-            return None;
-        }
-        self.looked = Some(Instant::now());
-        let written = std::fs::metadata(content::MATERIALS_FILE).and_then(|m| m.modified()).ok()?;
-        let new = self.seen.is_some_and(|s| s != written);
-        self.seen = Some(written);
-        let text = new.then(|| std::fs::read_to_string(content::MATERIALS_FILE).ok()).flatten()?;
-        Some(Materials::read(&text).map_err(|e| e.to_string()))
     }
 }

@@ -55,23 +55,25 @@ mod tests {
     use sim::TilePos;
 
     #[test]
-    fn every_building_has_a_model_that_stays_on_its_own_tiles() {
-        let models = ModelStore::new(&content::Materials::built_in());
-        for kind in BuildingKind::ALL {
-            for shape in BuildingShape::ALL {
-                let name = model(kind, shape);
-                assert!(models.names().any(|n| n == name), "{name}");
-                let part = &models.figure(&name).parts()[0];
-                for turn in 0..4 {
-                    let b = Building { kind, at: TilePos { x: 4, y: 7 }, shape, turn };
-                    let stands = Standing::new(&Terrain::ocean(1, 1), &b);
-                    let tiles: Vec<TilePos> = b.tiles().collect();
-                    for p in part.model.positions().filter(|p| !part.model.get(*p).is_air()) {
-                        let middle = Vec3::from(p.map(|v| v as f32 + 0.5)) - part.pivot;
-                        let at = stands.at + quarter_turn(turn) * middle;
-                        let tile = TilePos::of(at.x.floor() as i32, at.y.floor() as i32);
-                        assert!(tiles.contains(&tile), "{name} turned {turn}");
-                    }
+    fn a_turned_building_stands_on_its_own_tiles() {
+        // The middles of the lots of each shape as a model has them: unturned,
+        // and from the middle of all it reaches over
+        let lots = |shape| match shape {
+            BuildingShape::Single => vec![(0.0, 0.0)],
+            BuildingShape::Row => vec![(-8.0, 0.0), (8.0, 0.0)],
+            BuildingShape::Square => vec![(-8.0, -8.0), (8.0, -8.0), (-8.0, 8.0), (8.0, 8.0)],
+            BuildingShape::Corner => vec![(-8.0, -8.0), (8.0, -8.0), (-8.0, 8.0)],
+        };
+        for shape in BuildingShape::ALL {
+            for turn in 0..4 {
+                let b = Building { kind: BuildingKind::Commercial, at: TilePos { x: 4, y: 7 }, shape, turn };
+                let stands = Standing::new(&Terrain::ocean(1, 1), &b);
+                let tiles: Vec<TilePos> = b.tiles().collect();
+                for (x, y) in lots(shape) {
+                    // A little off the middle, which is on the line between tiles
+                    let at = stands.at + quarter_turn(turn) * Vec3::new(x + 1.0, y + 1.0, 0.0);
+                    let tile = TilePos::of(at.x.floor() as i32, at.y.floor() as i32);
+                    assert!(tiles.contains(&tile), "{shape:?} turned {turn}");
                 }
             }
         }
