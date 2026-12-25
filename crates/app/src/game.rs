@@ -105,7 +105,7 @@ impl Game {
         storage.list();
         let rig = Rig::over(middle_of_land(session.sim()));
         let camera = rig.camera(|_| 0.0);
-        let mut game = Game {
+        Game {
             session,
             scripts: vec![],
             materials,
@@ -133,9 +133,7 @@ impl Game {
             fresh: vec![],
             #[cfg(not(target_arch = "wasm32"))]
             watched: Watched::default(),
-        };
-        game.add_cars(12);
-        game
+        }
     }
 
     fn add_cars(&mut self, cars: u32) {
