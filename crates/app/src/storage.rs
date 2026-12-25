@@ -25,6 +25,18 @@ pub enum Reply {
     Failed(String),
 }
 
+/// What the files of models end in.
+pub const MODEL_ENDING: &str = ".ron";
+
+/// The name of a model, from the name of its file.
+pub fn model_name(file: &str) -> &str {
+    file.rsplit('/').next().unwrap_or(file).trim_end_matches(MODEL_ENDING)
+}
+
+pub fn model_file(name: &str) -> String {
+    format!("models/{name}{MODEL_ENDING}")
+}
+
 #[derive(Clone, Default)]
 pub struct Storage {
     replies: Rc<RefCell<Vec<Reply>>>,
@@ -107,6 +119,21 @@ mod native {
             self.list();
         }
 
+        /// Whether the game was started from its source, whose own models can
+        /// then be written to.
+        pub fn has_source() -> bool {
+            Path::new(content::MODELS_FOLDER).is_dir()
+        }
+
+        /// Among the models that come with the game. Answered as `content/` and
+        /// the name.
+        pub fn save_in_source(&self, name: &str, bytes: &[u8]) {
+            self.reply(match write(&Path::new(content::MODELS_FOLDER).join(name), bytes) {
+                Ok(()) => Reply::Saved { name: format!("content/{name}") },
+                Err(e) => Reply::Failed(format!("Could not save: {e}")),
+            });
+        }
+
         /// Where the files are, to show the player.
         pub fn place() -> String {
             folder().display().to_string()
@@ -180,6 +207,12 @@ export const pick = () => new Promise(ok => {
     }
 
     impl Storage {
+        pub fn has_source() -> bool {
+            false
+        }
+
+        pub fn save_in_source(&self, _: &str, _: &[u8]) {}
+
         fn later(&self, work: impl Future<Output = Option<Reply>> + 'static) {
             let to = self.clone();
             wasm_bindgen_futures::spawn_local(async move {

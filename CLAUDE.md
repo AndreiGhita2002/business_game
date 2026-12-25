@@ -14,6 +14,7 @@ Building, running and testing are all allowed without asking.
 
 ```bash
 cargo run                     # the game; add --release for real frame times
+cargo run -- --builder        # only the model builder, without a world; #builder in the browser
 cargo test --workspace
 cargo clippy --workspace --all-targets
 cargo fmt
@@ -74,10 +75,16 @@ It has to give the same result on every machine, or multiplayer breaks.
   assume that a command worked: it waits for the event. Test with the
   Developer window's delay.
 - Selection, camera and open windows are not part of the simulation.
-- One voxel is one unit everywhere. A cell is 256 x 256, a build tile 8 x 8, and
+- One voxel is one unit everywhere, except in a model with another `voxel_size`. A cell is 256 x 256, a build tile 8 x 8, and
   the world 32 x 32 cells, the most a WebGPU texture allows for.
 - Colours, spacing and fonts of the interface live in `crates/app/src/theme.rs`.
 - wgpu, winit and egui are upgraded together: egui decides the versions.
+- Every file in `content/models` is part of the game, with no list to add it to. A
+  model with a structure block is put together by `Library::assemble` in
+  `voxel/src/library.rs`. The same seed has to give the same structure everywhere, so a
+  test pins it. The builder is in `crates/app/src/builder`.
+- Iulia makes the models. Only make placeholders, unless she asks for a finished one,
+  and let no code or test depend on a particular one.
 
 ## Shaders
 

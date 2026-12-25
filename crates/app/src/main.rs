@@ -1,6 +1,7 @@
 //! The game's window, native and in the browser.
 
-mod editor;
+mod app;
+mod builder;
 mod game;
 mod panels;
 mod prefs;
@@ -8,6 +9,9 @@ mod rig;
 mod shell;
 mod storage;
 mod theme;
+mod toasts;
+#[cfg(not(target_arch = "wasm32"))]
+mod watched;
 
 fn main() {
     #[cfg(not(target_arch = "wasm32"))]

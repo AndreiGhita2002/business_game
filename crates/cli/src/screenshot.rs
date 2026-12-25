@@ -59,7 +59,7 @@ pub struct Args {
     /// How the camera travels meanwhile, in voxels a second: x,y,z
     #[arg(long, value_parser = triple, default_value = "0,0,0", allow_hyphen_values = true)]
     travel: Vec3,
-    /// Put a house and some cars in the middle
+    /// Put some houses and cars in the middle
     #[arg(long)]
     props: bool,
     /// Draw this many frames first, and say how long they took
@@ -140,6 +140,7 @@ pub fn run(args: &Args) -> Result<(), String> {
         highlight: None,
         grid: false,
         mesh_budget: f32::INFINITY,
+        studio: None,
     };
     let size = [args.width, args.height];
     let start = Instant::now();
@@ -184,6 +185,9 @@ fn props(models: &ModelStore, middle: Vec2, ground: impl Fn(Vec2) -> f32) -> Vec
         let turn = Quat::from_rotation_z(0.5 * i as f32);
         out.extend(models.place_figure(name, at(-24.0 + 14.0 * i as f32, -16.0), turn, 0.0));
     }
-    out.extend(models.place_figure("house", at(0.0, 6.0), Quat::IDENTITY, 0.0));
+    for i in 0..6 {
+        let place = at(-30.0 + 30.0 * (i % 3) as f32, 6.0 + 34.0 * (i / 3) as f32);
+        out.extend(models.place_structure("house", i as u64, place, Quat::IDENTITY));
+    }
     out
 }

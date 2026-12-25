@@ -23,6 +23,7 @@ pub struct Globals {
     pub fog: Vec4,
     pub options: [u32; 4],
     pub highlight: Vec4,
+    pub studio: Vec4,
     pub cells: [Vec4; MAX_HIGHLIGHTED],
 }
 

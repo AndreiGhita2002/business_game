@@ -54,6 +54,7 @@ fn object_shade(p: vec3<f32>, n: vec3<f32>) -> f32 {
 }
 
 fn ground_shade(p: vec3<f32>, steps: i32) -> f32 {
+    if g.options.x != 0u { return 1.0; }
     return select(1.0, 0.0, march(p, g.sun.xyz, 2200.0, steps).t >= 0.0);
 }
 

@@ -5,13 +5,17 @@
 
 mod figure;
 mod heights;
+mod library;
 mod mesh;
 mod model;
 mod models;
 mod terrain_mesh;
 
-pub use figure::{Figure, FigurePart, MAX_PARTS, ModelError};
+pub use figure::{
+    Figure, FigurePart, MAX_BLOCKS, MAX_PARTS, MAX_WEIGHT, ModelError, Module, StructureBlock, VOXEL_SIZES,
+};
 pub use heights::{HeightMap, Hit, LEVELS};
+pub use library::{Library, MAX_DEPTH, MAX_PIECES, Piece, Pins};
 pub use mesh::{Mesh, Side, Vertex};
 pub use model::{VoxelHit, VoxelModel};
 pub use models::{Part, plant};

@@ -29,7 +29,7 @@ and `.bgvox` files will not load.
 | UI | egui |
 | Terrain | A height and a surface material per column, no caves or overhangs |
 | Building | Roads and buildings snap to an invisible grid |
-| Scale | Every voxel in the world is the same size |
+| Scale | A voxel is one unit, but a model can have its own voxel size |
 | Web | WebGPU only, no WebGL2 fallback |
 | Placing islands | The ocean cell grid stays |
 | Compatibility | Clean break from C++ saves and model files |
@@ -304,11 +304,30 @@ They are checked when loaded, with errors that name the file and field. Natively
 they reload while the game runs, in single player only, as they are part of the
 multiplayer hash. The web build embeds them.
 
+## Structures
+
+A model can hold **structure blocks**, each with a name such as `house_roof`. A model
+that says it goes in place of `house_roof` is a **module**. When a structure is placed,
+each block is replaced by one of the modules with its name, so three walls and three
+roofs give nine houses. The idea is from Minecraft.
+
+- A module says which of its voxels, the joint, lands on the block. The block can turn
+  the module by quarters.
+- Modules have weights, and a block can also have a chance of being left empty.
+- Modules can hold blocks themselves: in the example the roof hangs on the walls, so
+  walls of another height carry it along. Depth and number of pieces are limited, so
+  that modules that hold each other come to an end.
+- `Library::assemble` takes a seed and uses whole numbers only. The same seed gives the
+  same structure on every machine, so the simulation only has to keep a name and a seed.
+- Modules take the voxel size of the model they are put in.
+
+Nothing places structures in the world yet. Growing them with the islands is next.
+
 ## User interface
 
 egui replaces all of `src/ui`. The islands menu, game settings, graphics settings
-and vehicle panel are rebuilt. The voxel editor and grid tools become developer
-tools for building models, out of the way of the game's UI. All colours, spacing
+and vehicle panel are rebuilt. The model builder is a view of its own, which
+opens without making a world, and shows the model in a small world beside it. All colours, spacing
 and fonts live in one theme module, so styling later is one place to change.
 
 ## Web
@@ -430,7 +449,8 @@ this, or using less, means textures that only cover the land.
 cells. Twice the cells exactly cannot keep the shape on a grid.
 
 **Left out from C++:** attaching one model to another by a pair of connector
-voxels. In the model tool, a part hangs on another part instead.
+voxels. Structure blocks and modules do this instead, and within a model a part hangs
+on another part.
 
 **Changed from the plan:** the sea is worked out per pixel in the same pass as the
 sky and fog, instead of being a mesh. Shadow rays start a little above the

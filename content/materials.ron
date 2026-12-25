@@ -44,4 +44,11 @@
     (name: "tyre", colour: "26262a", vary: 0.06, roughness: 0.90),
     (name: "chrome", colour: "c9ced4", vary: 0.02, roughness: 0.18, metal: true),
     (name: "headlight", colour: "fff3d0", vary: 0.0, roughness: 0.10, glow: 1.5),
+    (name: "thatch", colour: "b59a5a", vary: 0.16, roughness: 0.95),
+    (name: "slate", colour: "4d5763", vary: 0.12, roughness: 0.60),
+    (name: "bricks", colour: "9c5a44", vary: 0.14, roughness: 0.85),
+    (name: "door paint", colour: "3f6b57", vary: 0.03, roughness: 0.45),
+
+    // Marks a structure block in the model builder. Not for building with.
+    (name: "structure block", colour: "c050c8", vary: 0.0, roughness: 0.60, glow: 0.25),
 ]

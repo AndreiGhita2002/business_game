@@ -30,11 +30,11 @@ fn ground_vertex(@location(0) v: vec4<u32>, @location(1) corner: vec2<f32>) -> S
 }
 
 @vertex
-fn model_vertex(@location(0) v: vec4<u32>, @location(1) at: vec4<f32>, @location(2) turn: vec4<f32>) -> Seen {
+fn model_vertex(@location(0) v: vec4<u32>, @location(1) at: vec4<f32>, @location(2) turn: vec4<f32>, @location(3) size: f32) -> Seen {
     var out: Seen;
     let side = (v.w >> 8u) & 7u;
     out.local = vec3<f32>(v.xyz);
-    out.place = placed(out.local, at, turn);
+    out.place = placed(out.local * size, at, turn);
     out.normal = turned(side_normal(side), turn);
     out.shade = f32((v.w >> 11u) & 3u) / 3.0;
     out.detail = vec3<u32>(v.w & 255u, side, bitcast<u32>(at.x * 7.0 + at.y) >> 8u);

@@ -1,4 +1,4 @@
-//! Every window and bar but the model tool. They change nothing themselves:
+//! Every window and bar of the game. They change nothing themselves:
 //! they say what the player wants, and the game sees to it.
 
 use egui::{Align2, RichText, Slider};
@@ -8,6 +8,7 @@ use sim::{Biome, Elevation, Fixed, IslandShape, IslandSize, IslandSpec, TICKS_PE
 
 use crate::prefs::Prefs;
 use crate::theme;
+use crate::toasts::Toasts;
 
 /// What a player can ask for with a button.
 pub enum Wish {
@@ -23,7 +24,7 @@ pub enum Wish {
     Download,
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     Upload,
-    OpenEditor,
+    OpenBuilder,
     AddCars(u32),
     Settle(u32),
 }
@@ -61,15 +62,12 @@ pub struct Panels {
     pub passes: Vec<(&'static str, f32)>,
     /// Milliseconds between frames, smoothed
     pub frame_ms: f32,
-    pub messages: Vec<(String, egui::Color32, web_time::Instant)>,
+    pub toasts: Toasts,
 }
 
 impl Panels {
     pub fn tell(&mut self, text: impl Into<String>, colour: egui::Color32) {
-        self.messages.push((text.into(), colour, web_time::Instant::now()));
-        if self.messages.len() > 5 {
-            self.messages.remove(0);
-        }
+        self.toasts.tell(text, colour);
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, session: &Session, prefs: &mut Prefs, wind: glam::Vec2) -> Vec<Wish> {
@@ -98,7 +96,7 @@ impl Panels {
             self.island = None;
         }
         self.vehicle(&context, session, &mut wishes);
-        self.toasts(&context);
+        self.toasts.show(&context);
         wishes
     }
 
@@ -109,6 +107,9 @@ impl Panels {
                     if ui.selectable_label(self.open == Some(window), title).clicked() {
                         self.open = if self.open == Some(window) { None } else { Some(window) };
                     }
+                }
+                if ui.button("Model builder").on_hover_text("The game waits meanwhile").clicked() {
+                    wishes.push(Wish::OpenBuilder);
                 }
                 ui.separator();
                 for (speed, name, tip) in [(0.0, "Pause", "Space"), (1.0, "1x", ""), (4.0, "4x", ""), (16.0, "16x", "")]
@@ -254,9 +255,6 @@ impl Panels {
                 wishes.push(Wish::Settle(5));
             }
         });
-        if ui.button("Model tool").clicked() {
-            wishes.push(Wish::OpenEditor);
-        }
     }
 
     fn vehicle(&mut self, context: &egui::Context, session: &Session, wishes: &mut Vec<Wish>) {
@@ -308,18 +306,6 @@ impl Panels {
         if !open {
             self.vehicle = None;
         }
-    }
-
-    fn toasts(&mut self, context: &egui::Context) {
-        self.messages.retain(|m| m.2.elapsed().as_secs_f32() < 5.0);
-        if self.messages.is_empty() {
-            return;
-        }
-        egui::Area::new(egui::Id::unique("messages")).anchor(Align2::CENTER_TOP, [0.0, 56.0]).show(context, |ui| {
-            for (text, colour, _) in &self.messages {
-                egui::Frame::window(ui.style()).show(ui, |ui| ui.label(RichText::new(text).color(*colour)));
-            }
-        });
     }
 }
 

@@ -8,11 +8,10 @@ use serde::Deserialize;
 pub const MATERIALS_FILE: &str = "content/materials.ron";
 const MATERIALS: &str = include_str!("../../../content/materials.ron");
 
-/// The models that come with the game: what they are called, and their files.
-pub const MODELS: [(&str, &str); 2] = [
-    ("car.blue", include_str!("../../../content/models/car.blue.ron")),
-    ("house", include_str!("../../../content/models/house.ron")),
-];
+pub const MODELS_FOLDER: &str = "content/models";
+
+// Every file in the folder, by build.rs
+include!(concat!(env!("OUT_DIR"), "/models.rs"));
 
 /// Names a material in a voxel. 0 is air.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]

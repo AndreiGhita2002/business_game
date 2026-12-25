@@ -14,8 +14,9 @@ struct Globals {
     clouds: vec4<f32>,        // how far they have drifted along x and y, cover, base height
     screen: vec4<f32>,        // size, and one over it
     fog: vec4<f32>,           // where it starts, density, exposure
-    options: vec4<u32>,       // shadow steps view, clouds on, highlighted cells, grid
+    options: vec4<u32>,       // in the studio, clouds on, highlighted cells, grid
     highlight: vec4<f32>,     // colour, strength
+    studio: vec4<f32>,        // the colour behind everything there
     cells: array<vec4<f32>, 36>, // corner of each highlighted cell
 }
 

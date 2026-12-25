@@ -8,6 +8,7 @@ use wgpu::util::DeviceExt;
 use crate::far;
 use crate::globals::{CASCADES, Globals, MAX_HIGHLIGHTED, SHADOW_SIZE, cascades, daylight, sun_direction};
 use crate::ground::Ground;
+use crate::models::MOST_QUADS;
 use crate::pipelines::{Pipelines, bind};
 use crate::targets::{DEPTH, Targets};
 use crate::timing::Timing;
@@ -18,6 +19,14 @@ use crate::{Camera, Frustum, Gpu, Look, ModelId, ModelStore, Placed};
 pub struct Highlight {
     pub cells: Vec<CellPos>,
     pub colour: [f32; 3],
+}
+
+/// A place with nothing in it but the frame's models and a floor of squares,
+/// one a voxel, at height 0. For building models in.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Studio {
+    /// The colour behind everything, in linear light
+    pub backdrop: [f32; 3],
 }
 
 /// Everything that is different about one picture.
@@ -36,6 +45,8 @@ pub struct Frame<'a> {
     pub grid: bool,
     /// How long may be spent on new ground meshes, in seconds
     pub mesh_budget: f32,
+    /// Leave the world out
+    pub studio: Option<Studio>,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -80,14 +91,12 @@ struct Batch {
     instances: std::ops::Range<u32>,
 }
 
-/// The most quads any mesh is drawn with
-const MOST_QUADS: u32 = 1 << 15;
-
 pub struct Renderer {
     pipelines: Pipelines,
     pub models: ModelStore,
     ground: Ground,
-    targets: Targets,
+    /// For the world and for the studio, so that both can be drawn in one frame
+    views: [View; 2],
     globals: wgpu::Buffer,
     materials: wgpu::Buffer,
     indices: wgpu::Buffer,
@@ -103,9 +112,14 @@ pub struct Renderer {
     smooth: wgpu::Sampler,
     repeating: wgpu::Sampler,
     comparing: wgpu::Sampler,
-    groups: Option<Groups>,
     timing: Option<Timing>,
     pub stats: Stats,
+}
+
+/// The pictures that an image of one size is made in.
+struct View {
+    targets: Targets,
+    groups: Option<Groups>,
 }
 
 /// Made again whenever something they name is.
@@ -139,7 +153,7 @@ impl Renderer {
         let init = |label, contents: &[u8], usage| {
             device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents, usage })
         };
-        let quads: Vec<u32> = (0..MOST_QUADS).flat_map(|q| [0, 1, 2, 2, 1, 3].map(|i| q * 4 + i)).collect();
+        let quads: Vec<u32> = (0..MOST_QUADS as u32).flat_map(|q| [0, 1, 2, 2, 1, 3].map(|i| q * 4 + i)).collect();
         let globals = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("globals"),
             size: size_of::<Globals>() as u64,
@@ -205,7 +219,7 @@ impl Renderer {
         let mut renderer = Renderer {
             billboards: far::paint(gpu, &pipelines, &models, &materials, &model_vertices, &indices),
             ground: Ground::new(gpu, terrain),
-            targets: Targets::new(device, [1, 1]),
+            views: std::array::from_fn(|_| View { targets: Targets::new(device, [1, 1]), groups: None }),
             materials,
             indices,
             model_vertices,
@@ -221,7 +235,6 @@ impl Renderer {
             smooth: sampler(clamp, None),
             repeating: sampler(wgpu::AddressMode::Repeat, None),
             comparing: sampler(clamp, Some(wgpu::CompareFunction::LessEqual)),
-            groups: None,
             timing: Timing::new(gpu),
             stats: Stats::default(),
             pipelines,
@@ -240,7 +253,7 @@ impl Renderer {
     /// Another world altogether.
     pub fn set_terrain(&mut self, gpu: &Gpu, terrain: &Terrain) {
         self.ground = Ground::new(gpu, terrain);
-        self.groups = None;
+        self.views.iter_mut().for_each(|v| v.groups = None);
         self.plant_all(gpu, terrain);
     }
 
@@ -260,6 +273,21 @@ impl Renderer {
     /// Adds a figure, or puts it in place of the one that had its name.
     pub fn set_figure(&mut self, gpu: &Gpu, name: &str, figure: voxel::Figure, materials: &Materials) {
         self.models.insert(name, figure, materials);
+        self.send_models(gpu);
+    }
+
+    pub fn remove_figure(&mut self, gpu: &Gpu, name: &str) {
+        self.models.remove(name);
+        self.send_models(gpu);
+    }
+
+    /// Every figure at once, in place of all there were.
+    pub fn set_library(&mut self, gpu: &Gpu, library: voxel::Library, materials: &Materials) {
+        self.models.set_library(library, materials);
+        self.send_models(gpu);
+    }
+
+    fn send_models(&mut self, gpu: &Gpu) {
         self.model_vertices = gpu.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("models"),
             contents: bytemuck::cast_slice(self.models.vertices()),
@@ -273,9 +301,9 @@ impl Renderer {
         &self.ground.heights
     }
 
-    fn make_groups(&self, gpu: &Gpu) -> Groups {
+    fn make_groups(&self, gpu: &Gpu, t: &Targets) -> Groups {
         use wgpu::BindingResource::{Sampler, TextureView};
-        let (p, t, device) = (&self.pipelines, &self.targets, &gpu.device);
+        let (p, device) = (&self.pipelines, &gpu.device);
         let heights = self.ground.height_texture.create_view(&Default::default());
         let ground = self.ground.material_texture.create_view(&Default::default());
         // The bloom is only for the last step, but the layout has a place for it
@@ -308,26 +336,31 @@ impl Renderer {
         }
     }
 
-    /// Draws the world into `output`, which is `size` pixels.
+    /// Draws the world into `output`, which is `size` pixels. `terrain` is the
+    /// one it was last given.
     pub fn draw(&mut self, gpu: &Gpu, terrain: &Terrain, output: &wgpu::TextureView, size: [u32; 2], frame: &Frame) {
         let look = &frame.look;
         let inner = size.map(|v| ((v as f32 * look.resolution.clamp(0.25, 1.0)) as u32).max(8));
-        if self.targets.size != inner {
-            self.targets = Targets::new(&gpu.device, inner);
-            self.groups = None;
+        let studio = frame.studio.is_some();
+        let which = studio as usize;
+        if self.views[which].targets.size != inner {
+            self.views[which] = View { targets: Targets::new(&gpu.device, inner), groups: None };
         }
-        if self.groups.is_none() {
-            self.groups = Some(self.make_groups(gpu));
+        if self.views[which].groups.is_none() {
+            self.views[which].groups = Some(self.make_groups(gpu, &self.views[which].targets));
         }
 
         let camera = &frame.camera;
         let matrix = camera.matrix(size[0] as f32 / size[1] as f32);
         let frustum = Frustum::new(matrix);
         let sun = sun_direction(look);
-        let water = frame.water_level as f32;
+        let water = if studio { 0.0 } else { frame.water_level as f32 };
         let cascades = cascades(camera, sun, water);
         self.stats = Stats {
-            waiting: self.ground.mesh(gpu, terrain, camera.position, Some(&frustum), frame.mesh_budget),
+            waiting: match studio {
+                true => 0,
+                false => self.ground.mesh(gpu, terrain, camera.position, Some(&frustum), frame.mesh_budget),
+            },
             ..Stats::default()
         };
         gpu.queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&globals(frame, matrix, cascades, terrain, inner)));
@@ -336,10 +369,10 @@ impl Renderer {
         // then what each cascade does
         let mut placed: Vec<Placed> = Vec::new();
         let mut batches = Vec::with_capacity(1 + CASCADES);
-        batches.push(self.gather(&frustum, camera.position, far::FAR, true, frame.models, &mut placed));
+        batches.push(self.gather(&frustum, camera.position, far::FAR, true, frame, &mut placed));
         for c in cascades {
             // The furthest trees' shadows are smaller than a texel
-            batches.push(self.gather(&Frustum::new(c), camera.position, 1800.0, false, frame.models, &mut placed));
+            batches.push(self.gather(&Frustum::new(c), camera.position, 1800.0, false, frame, &mut placed));
         }
         self.placed.write(gpu, bytemuck::cast_slice(&placed));
         self.stats.models = batches[0].iter().map(|b| b.instances.len() as u32).sum();
@@ -347,15 +380,18 @@ impl Renderer {
         self.stats.model_quads = quads(&batches[0]);
         self.stats.shadow_quads = batches[1..].iter().map(|b| quads(b)).sum();
 
-        let far_plants: Vec<_> = self.ground.far_plants(&frustum, camera.position).collect();
+        let far_plants: Vec<_> = self.ground.far_plants(&frustum, camera.position).take_while(|_| !studio).collect();
         self.stats.billboards = far_plants.iter().map(|f| f.1).sum();
-        let seen: Vec<_> = self.ground.seen(&frustum).collect();
+        let seen: Vec<_> = self.ground.seen(&frustum).take_while(|_| !studio).collect();
         self.stats.ground_pieces = seen.len() as u32;
         self.stats.ground_quads = seen.iter().map(|s| s.2 / 6).sum();
         let corners: Vec<[f32; 2]> = seen.iter().map(|s| s.0).collect();
         self.corners.write(gpu, bytemuck::cast_slice(&corners));
 
-        let (p, t, groups) = (&self.pipelines, &self.targets, self.groups.as_ref().unwrap());
+        let view = &self.views[which];
+        let (p, t, groups) = (&self.pipelines, &view.targets, view.groups.as_ref().unwrap());
+        // About what the haze is, as the edges of things blend into it
+        let behind = frame.studio.map_or(daylight(look.sun_elevation).2, |s| Vec3::from(s.backdrop));
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         let draw_models = |pass: &mut wgpu::RenderPass, batches: &[Batch]| {
             pass.set_vertex_buffer(0, self.model_vertices.slice(..));
@@ -386,11 +422,7 @@ impl Renderer {
                     view: &t.scene_samples,
                     depth_slice: None,
                     resolve_target: Some(&t.scene),
-                    ops: wgpu::Operations {
-                        // About what the haze is, as the edges of things blend into it
-                        load: wgpu::LoadOp::Clear(colour(daylight(look.sun_elevation).2)),
-                        store: wgpu::StoreOp::Discard,
-                    },
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(colour(behind)), store: wgpu::StoreOp::Discard },
                 })],
                 depth_stencil_attachment: Some(depth_attachment(&t.depth, 0.0)),
                 timestamp_writes: timed("solid"),
@@ -435,7 +467,9 @@ impl Renderer {
             }
             pass.draw(0..3, 0..1);
         };
-        whole("clouds", &t.clouds, false, &p.clouds, &[&groups.world, &groups.cloud]);
+        if !studio {
+            whole("clouds", &t.clouds, false, &p.clouds, &[&groups.world, &groups.cloud]);
+        }
         whole("air", &t.air, false, &p.draw_air, &[&groups.world, &groups.air]);
         whole("bright", &t.bloom[0], false, &p.bright, &[&groups.bright]);
         for i in 1..t.bloom.len() {
@@ -469,17 +503,18 @@ impl Renderer {
         reach: f32,
         // Plants in full however far they are, as only a shadow can do without
         whole_plants: bool,
-        others: &[(ModelId, Placed)],
+        frame: &Frame,
         placed: &mut Vec<Placed>,
     ) -> Vec<Batch> {
         let mut sorted = BTreeMap::<(i32, u32), Vec<Placed>>::new();
-        let others = others.iter().filter(|(id, p)| {
-            let around = Vec3::splat(self.models.radius(*id));
+        let others = frame.models.iter().filter(|(id, p)| {
+            let around = Vec3::splat(self.models.radius(*id) * p.size());
             frustum.sees(p.position() - around, p.position() + around)
         });
-        let plants = self.ground.plants(frustum, reach, eye).map(|p| (p, whole_plants));
+        let plants = self.ground.plants(frustum, reach, eye).take_while(|_| frame.studio.is_none());
+        let plants = plants.map(|p| (p, whole_plants));
         for ((id, p), whole) in plants.chain(others.map(|p| (p, false))) {
-            let distance = if whole { 0.0 } else { eye.distance(p.position()) };
+            let distance = if whole { 0.0 } else { eye.distance(p.position()) / p.size() };
             let detail = self.models.detail(*id, distance);
             sorted.entry(detail).or_default().push(*p);
         }
@@ -539,8 +574,14 @@ fn globals(
         screen: Vec4::new(sw, sh, 1.0 / sw, 1.0 / sh),
         // Haze lies low, so there is less of it to look through from high up
         fog: Vec4::new(look.fog_start + frame.camera.position.z * 1.4, look.fog_density, look.exposure, 0.0),
-        options: [0, look.clouds as u32, highlight.cells.len() as u32, frame.grid as u32],
+        options: [
+            frame.studio.is_some() as u32,
+            (look.clouds && frame.studio.is_none()) as u32,
+            highlight.cells.len() as u32,
+            frame.grid as u32,
+        ],
         highlight: Vec3::from(highlight.colour).extend(0.55),
+        studio: Vec3::from(frame.studio.map_or([0.0; 3], |s| s.backdrop)).extend(0.0),
         cells,
     }
 }
