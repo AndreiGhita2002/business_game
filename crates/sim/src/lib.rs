@@ -14,6 +14,7 @@
 
 mod command;
 mod fixed;
+mod growing;
 mod hash;
 mod island;
 mod noise;
@@ -28,8 +29,11 @@ mod terrain;
 mod vehicles;
 mod wind;
 
+pub(crate) use island::put_island;
+
 pub use command::{Command, Event, MAX_COMMAND_BYTES, Reject, StampedCommand};
 pub use fixed::{Fixed, mul_div, wrap};
+pub use growing::GrowingIsland;
 pub use hash::Fnv;
 pub use island::{
     Biome, Elevation, Footprint, IslandShape, IslandSize, IslandSpec, centred_cell, island_cells, island_footprint,

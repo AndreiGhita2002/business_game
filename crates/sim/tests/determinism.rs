@@ -7,7 +7,7 @@ use sim::*;
 /// What `busy()` comes to. It has to be this on every machine and in every
 /// build, the browser's included. If a change is meant to alter it, raise
 /// SAVE_VERSION and put the new number here.
-const BUSY: u64 = 0xeea87e5dd13731e7;
+const BUSY: u64 = 0x7091dff7af33a387;
 
 #[test]
 fn a_known_game_comes_to_a_known_checksum() {

@@ -5,7 +5,7 @@ use content::Materials;
 use glam::{Vec2, Vec3};
 use render::{Camera, Frame, Gpu, Highlight, ModelId, Placed, Renderer, number, vehicle_at, vehicles};
 use session::{Script, Session, Settler, Traffic};
-use sim::{CELL_SIZE, CellPos, Event, Fixed, IslandSpec, Simulation, WorldSettings, island_cells, island_footprint};
+use sim::{CELL_SIZE, CellPos, Event, Fixed, IslandSpec, Simulation, WorldSettings, island_footprint};
 use web_time::Instant;
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::keyboard::{KeyCode, PhysicalKey};
@@ -17,6 +17,10 @@ use crate::rig::Rig;
 use crate::storage::{Reply, Storage, clean};
 use crate::theme;
 
+/// How much of a picture's time may go to growing islands, in seconds
+const SPARE_TIME: f32 = 0.007;
+/// How many cells of new land are taken in between two pictures
+const CELLS_A_FRAME: usize = 2;
 const SAVE_ENDING: &str = ".bgsave";
 const MODEL_ENDING: &str = ".ron";
 /// A frame that took longer than this counts as this long, so that nothing
@@ -50,8 +54,18 @@ pub struct Game {
     camera: Camera,
     models: Vec<(ModelId, Placed)>,
     highlight: Option<Highlight>,
+    /// Cells of new land that are not drawn yet, the first to be last
+    fresh: Vec<CellPos>,
     #[cfg(not(target_arch = "wasm32"))]
     watched: Watched,
+}
+
+/// The island a command asks for, if that is what it does.
+fn placing(command: &sim::Command) -> Option<(CellPos, IslandSpec)> {
+    match command {
+        sim::Command::PlaceIsland { cell, spec } => Some((*cell, *spec)),
+        _ => None,
+    }
 }
 
 fn middle_of_land(sim: &Simulation) -> Vec2 {
@@ -104,6 +118,7 @@ impl Game {
             camera,
             models: vec![],
             highlight: None,
+            fresh: vec![],
             #[cfg(not(target_arch = "wasm32"))]
             watched: Watched::default(),
         };
@@ -119,6 +134,7 @@ impl Game {
     fn play(&mut self, gpu: &Gpu, session: Session) {
         self.session = session;
         self.scripts.clear();
+        self.fresh.clear();
         self.panels.vehicle = None;
         self.editor = None;
         self.renderer.set_terrain(gpu, self.session.sim().terrain());
@@ -275,18 +291,30 @@ impl Game {
                 self.session.send(c);
             });
         }
+        let start = Instant::now();
+        self.session.tend(|| start.elapsed().as_secs_f32() < SPARE_TIME);
         let mut events = Vec::new();
         self.session.advance(seconds as f64, |sim| events.extend(sim.events().to_vec()));
         for event in events {
             match event {
                 Event::IslandPlaced { cells } => {
-                    self.renderer.update_cells(gpu, self.session.sim().terrain(), &cells);
+                    // From the middle of the picture outwards
+                    let focus = self.rig.focus() / CELL_SIZE as f32 - 0.5;
+                    self.fresh.extend(cells);
+                    self.fresh.sort_by_key(|c| {
+                        std::cmp::Reverse(c.x.abs_diff(focus.x as i32) + c.y.abs_diff(focus.y as i32))
+                    });
                 }
                 Event::Rejected { player, reason, .. } if player == self.session.player() => {
                     self.panels.tell(reason.message(), theme::BAD);
                 }
                 _ => {}
             }
+        }
+        // A few at a time, as there is a lot to copy
+        let some = self.fresh.split_off(self.fresh.len().saturating_sub(CELLS_A_FRAME));
+        if !some.is_empty() {
+            self.renderer.update_cells(gpu, self.session.sim().terrain(), &some);
         }
     }
 
@@ -305,10 +333,20 @@ impl Game {
                 let f = island_footprint(&spec);
                 let corner = |v: f32, cells: i32| (v / CELL_SIZE as f32 - (cells - 1) as f32 / 2.0).floor() as i32;
                 let cell = CellPos { x: corner(p.x, f.width), y: corner(p.y, f.height) };
-                let fits = island_cells(sim.terrain(), cell, &spec, sim.water_level()).is_some();
+                let fits = sim.room_for(cell, &spec).is_some();
+                // Right after a click the mouse is over what is on its way,
+                // which should not look like a refusal
+                let same = |(at, s): (CellPos, IslandSpec)| at == cell && IslandSpec { seed: s.seed, ..spec } == s;
+                let coming = sim.growing().iter().any(|g| same((g.cell, g.spec)))
+                    || self.session.pending().filter_map(placing).any(same);
+                let colour = match fits {
+                    _ if coming => theme::ACCENT,
+                    true => theme::GOOD,
+                    false => theme::BAD,
+                };
                 self.highlight = Some(Highlight {
                     cells: f.cells.iter().map(|c| CellPos { x: cell.x + c.x, y: cell.y + c.y }).collect(),
-                    colour: theme::light(if fits { theme::GOOD } else { theme::BAD }),
+                    colour: theme::light(colour),
                 });
                 if self.clicked && fits {
                     self.session.send(sim::Command::PlaceIsland { cell, spec });
@@ -319,17 +357,17 @@ impl Game {
             }
             return;
         }
-        // An island on its way, for as long as the answer takes
-        let waiting = self.session.pending().find_map(|c| match c {
-            sim::Command::PlaceIsland { cell, spec } => Some((*cell, *spec)),
-            _ => None,
-        });
+        // Islands on their way, from the click until they are there
+        let waiting = self.session.pending().find_map(placing);
         if let Some((cell, spec)) = waiting {
             let f = island_footprint(&spec);
             self.highlight = Some(Highlight {
                 cells: f.cells.iter().map(|c| CellPos { x: cell.x + c.x, y: cell.y + c.y }).collect(),
                 colour: theme::light(theme::ACCENT),
             });
+        } else if !sim.growing().is_empty() {
+            let cells = sim.growing().iter().flat_map(|g| g.cells()).collect();
+            self.highlight = Some(Highlight { cells, colour: theme::light(theme::ACCENT) });
         }
         if !self.clicked {
             return;

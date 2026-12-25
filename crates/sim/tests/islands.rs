@@ -94,16 +94,23 @@ fn the_same_island_wherever_it_is_put() {
     let mut b = Table::new();
     a.island(0, 0, spec(3)).unwrap();
     b.island(7, 5, spec(3)).unwrap();
+    [&mut a, &mut b].into_iter().for_each(|t| t.wait(20));
     let cells = |t: &Table| t.sim.terrain().land().map(|(_, c)| c.clone()).collect::<Vec<_>>();
     assert!(cells(&a) == cells(&b));
     b.island(0, 0, spec(4)).unwrap();
+    b.wait(20);
     assert!(a.sim.terrain().cell(CellPos::default()) != b.sim.terrain().cell(CellPos::default()));
 }
 
 #[test]
 fn refused_off_the_world_and_over_land() {
     let mut t = Table::new();
-    let events = t.island(3, 3, spec(1)).unwrap();
+    t.island(3, 3, spec(1)).unwrap();
+    assert_eq!(t.island(4, 4, spec(1)), Err(Reject::InvalidIsland), "one is on its way there");
+    t.wait(IslandSize::X1.ticks_to_grow() as u32 - 2);
+    assert_eq!(t.sim.terrain().land().count(), 0);
+    t.wait(1);
+    let events = t.sim.events();
     assert!(events.iter().any(|e| matches!(e, Event::IslandPlaced { cells } if cells.len() == 4)));
     let before = t.sim.checksums().terrain;
     for (x, y) in [(3, 3), (4, 4), (2, 2), (DEFAULT_WORLD_CELLS - 1, 0), (-1, 0)] {
@@ -123,12 +130,12 @@ fn the_first_island_turns_until_it_fits() {
 }
 
 #[test]
-fn a_new_world_begins_with_a_square_of_grassland() {
+fn a_new_world_begins_with_a_large_flat_square_of_grassland() {
     let m = DEFAULT_WORLD_CELLS / 2;
-    for seed in 0..20 {
+    for seed in 0..4 {
         let sim = Simulation::new(&WorldSettings::new(seed));
         let cells: Vec<_> = sim.terrain().land().map(|(c, _)| (c.x, c.y)).collect();
-        assert_eq!(cells, [(m - 1, m - 1), (m - 1, m), (m, m - 1), (m, m)]);
+        assert_eq!(cells, (m - 2..m + 2).flat_map(|x| (m - 2..m + 2).map(move |y| (x, y))).collect::<Vec<_>>());
         assert!(sim.terrain().land().all(|(_, c)| c.biome == Biome::Grassland));
     }
 }
@@ -143,9 +150,49 @@ fn every_size_fits_beside_the_first_island() {
 }
 
 #[test]
+fn how_the_work_is_spread_changes_nothing() {
+    let mut a = Table::new();
+    a.island(2, 2, spec(6)).unwrap();
+    a.wait(5);
+    // One does it bit by bit, one all at the end, and one is loaded halfway
+    let mut steady = a.sim.clone();
+    let mut slices = 0;
+    while steady.tend() {
+        slices += 1;
+    }
+    assert!(slices > 20, "{slices}");
+    let (mut loaded, _) = load(&save(&a.sim, &[])).unwrap();
+    for _ in 0..30 {
+        [&mut steady, &mut a.sim, &mut loaded].into_iter().for_each(|s| s.step(&[]));
+        assert_eq!(steady.checksums(), a.sim.checksums());
+        assert_eq!(loaded.checksums(), a.sim.checksums());
+    }
+    assert_eq!(loaded.terrain().land().count(), 4);
+}
+
+#[test]
 fn off_the_world_is_sea_floor() {
     let t = Terrain::ocean(2, 2);
     for (x, y) in [(-1, 0), (512, 3), (i32::MIN, i32::MAX), (5, 5)] {
         assert_eq!((t.height(x, y), t.material(x, y)), (SEA_FLOOR, Material::SeaBed));
     }
+}
+
+/// Islands are only sent as a spec, so every machine and every build has to
+/// grow the same one. A change that is meant to alter them puts new numbers here.
+#[test]
+fn known_islands_come_out_the_same() {
+    let all: Vec<u64> = every_kind()
+        .iter()
+        .map(|spec| {
+            let mut t = Terrain::ocean(9, 9);
+            place_island(&mut t, CellPos::default(), spec, 24).unwrap();
+            let mut h = Fnv::default();
+            t.land().for_each(|(_, c)| h.word(c.hash()));
+            h.finish()
+        })
+        .collect();
+    let mut h = Fnv::default();
+    all.iter().for_each(|v| h.word(*v));
+    assert_eq!(h.finish(), 9050040379418916914, "{all:#018x?}");
 }

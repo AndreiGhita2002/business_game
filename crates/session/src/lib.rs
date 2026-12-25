@@ -107,6 +107,12 @@ impl Session {
         let tick = 1.0 / sim::TICKS_PER_SECOND as f64;
         self.owed += seconds.max(0.0) * self.speed;
         for _ in 0..MOST_AT_ONCE {
+            // Rather a game that stands still for a moment than a picture that
+            // does, when an island takes longer than it is given
+            if self.owed >= tick && self.sim.must_wait() {
+                self.sim.tend();
+                break;
+            }
             if self.owed < tick || !self.step() {
                 break;
             }
@@ -114,6 +120,12 @@ impl Session {
             ran(&self.sim);
         }
         self.owed = self.owed.min(tick);
+    }
+
+    /// Gets on with the islands on their way for as long as there is `time`,
+    /// which is asked every few milliseconds.
+    pub fn tend(&mut self, mut time: impl FnMut() -> bool) {
+        while time() && self.sim.tend() {}
     }
 
     /// Runs the next tick if everyone agrees by now what is in it.

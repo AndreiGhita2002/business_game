@@ -147,8 +147,9 @@ mod tests {
             let sequence = sequence as u32;
             b.step(&[StampedCommand { tick: b.tick(), player: 0, sequence, command }]);
         }
+        (0..sim::IslandSize::X1.ticks_to_grow()).for_each(|_| b.step(&[]));
         let text = differences(&a, &b).join("\n");
-        assert!(text.contains("tick: 0 and 2") && text.contains("water level: 24 and 30"), "{text}");
+        assert!(text.contains("tick: 0 and 22") && text.contains("water level: 24 and 30"), "{text}");
         assert!(text.contains("only land in the second"), "{text}");
     }
 }

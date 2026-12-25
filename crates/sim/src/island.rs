@@ -19,6 +19,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::growing::{Grower, Pace};
 use crate::{
     CELL_SIZE, Cell, CellPos, Fixed, MAX_HEIGHT, MAX_PLANTS_PER_CELL, Material, PerlinNoise, Plant, PlantSpecies, Rng,
     SEA_FLOOR, Terrain,
@@ -70,6 +71,12 @@ impl IslandSize {
 
     pub fn times(self) -> i32 {
         self as i32 + 1
+    }
+
+    /// How long one takes to appear. Long enough for a browser to grow it in
+    /// the time it has to spare: 1, 3 and 6 seconds.
+    pub fn ticks_to_grow(self) -> u64 {
+        [20, 60, 120][self as usize]
     }
 }
 
@@ -123,11 +130,17 @@ impl IslandSpec {
         }
     }
 
-    /// What a new world begins with: always a square of grassland, though no
+    /// What a new world begins with: always the same kind of island, though no
     /// two are the same.
     pub fn first(seed: u64) -> IslandSpec {
-        let (shape, biome) = (IslandShape::Square, Biome::Grassland);
-        IslandSpec { shape, biome, rotation: 0, ..IslandSpec::random(seed) }
+        IslandSpec {
+            shape: IslandShape::Square,
+            rotation: 0,
+            elevation: Elevation::Flat,
+            biome: Biome::Grassland,
+            size: IslandSize::X2,
+            ..IslandSpec::random(seed)
+        }
     }
 }
 
@@ -187,16 +200,29 @@ pub fn island_cells(terrain: &Terrain, at: CellPos, spec: &IslandSpec, water: u1
     cells.iter().all(|c| terrain.is_ocean(*c)).then_some(cells)
 }
 
-/// Grows an island there, if [`island_cells`] says it fits, and says which
-/// cells it covered.
+/// Grows an island there at once, if [`island_cells`] says it fits, and says
+/// which cells it covered.
 pub fn place_island(terrain: &mut Terrain, at: CellPos, spec: &IslandSpec, water: u16) -> Option<Vec<CellPos>> {
     let cells = island_cells(terrain, at, spec, water)?;
-    let footprint = island_footprint(spec);
-    let grown = Growing::grow(spec, &footprint, water as i32);
-    for (local, world) in footprint.cells.iter().zip(&cells) {
-        terrain.put_cell(*world, grown.cell(*local));
-    }
+    put_island(terrain, &cells, Grower::new(*spec, water).finish());
     Some(cells)
+}
+
+pub(crate) fn put_island(terrain: &mut Terrain, cells: &[CellPos], grown: Vec<Cell>) {
+    cells.iter().zip(grown).for_each(|(at, cell)| terrain.put_cell(*at, cell));
+}
+
+/// The cells of the island, in the order of its footprint's.
+pub(crate) async fn grow(spec: IslandSpec, water: u16) -> Vec<Cell> {
+    let footprint = island_footprint(&spec);
+    let mut pace = Pace::default();
+    let grown = Growing::grow(&spec, &footprint, water as i32, &mut pace).await;
+    let mut cells = Vec::with_capacity(footprint.cells.len());
+    for c in &footprint.cells {
+        cells.push(grown.cell(*c));
+        pace.spend(CELL_SIZE * CELL_SIZE).await;
+    }
+    cells
 }
 
 /// How an elevation is shaped, in voxels.
@@ -244,15 +270,15 @@ struct Growing {
 }
 
 impl Growing {
-    fn grow(spec: &IslandSpec, footprint: &Footprint, water: i32) -> Growing {
+    async fn grow(spec: &IslandSpec, footprint: &Footprint, water: i32, pace: &mut Pace) -> Growing {
         let (width, height) = (footprint.width * CELL_SIZE, footprint.height * CELL_SIZE);
         let grid = Grid { width, height };
-        let distance = edge_distance(footprint, &grid);
+        let distance = edge_distance(footprint, &grid, pace).await;
         // The same, with the corners rounded off
         let mut rounded = distance.clone();
         let times = spec.size.times();
-        blur(&mut rounded, &grid, 34 * times);
-        blur(&mut rounded, &grid, 34 * times);
+        blur(&mut rounded, &grid, 34 * times, pace).await;
+        blur(&mut rounded, &grid, 34 * times, pace).await;
         let relief = relief_of(spec.elevation);
         let noise = PerlinNoise::new(spec.seed);
         let floor = SEA_FLOOR as i32 * UNIT;
@@ -260,10 +286,14 @@ impl Growing {
         // 2 and 3
         let mut land = vec![floor; grid.len()];
         for (x, y, i) in grid.columns() {
+            if x == 0 {
+                pace.spend(width).await;
+            }
             let edge = distance[i];
             if edge <= EDGE * 5 {
                 continue;
             }
+            pace.spend(24).await;
             let (fx, fy) = (Fixed::int(x as i64) + Fixed::HALF, Fixed::int(y as i64) + Fixed::HALF);
             // One more octave when wider, for the coast to be as fine close up
             let (span, octaves) = (155 * times as i64, if times > 1 { 7 } else { 6 });
@@ -298,8 +328,8 @@ impl Growing {
             land[i] = ((top.min(limit).0 >> (Fixed::FRAC_BITS - 8)) as i32).max(floor);
         }
 
-        carve_valleys(&mut land, &grid, &relief, water * UNIT);
-        slump(&mut land, &grid, relief.steepest, floor);
+        carve_valleys(&mut land, &grid, &relief, water * UNIT, pace).await;
+        slump(&mut land, &grid, relief.steepest, floor, pace).await;
 
         let tops: Vec<i32> = land.iter().map(|h| (h / UNIT).clamp(SEA_FLOOR as i32, MAX_HEIGHT as i32)).collect();
         let mut grown = Growing {
@@ -310,18 +340,22 @@ impl Growing {
             tops,
             plants: vec![],
         };
-        grown.cover(&land, &grid, &noise, water);
-        grown.plant(&land, &grid, &noise, water, spec.seed);
+        grown.cover(&land, &grid, &noise, water, pace).await;
+        grown.plant(&land, &grid, &noise, water, spec.seed, pace).await;
         grown
     }
 
     /// Step 6: what each column is topped with.
-    fn cover(&mut self, land: &[i32], grid: &Grid, noise: &PerlinNoise, water: i32) {
+    async fn cover(&mut self, land: &[i32], grid: &Grid, noise: &PerlinNoise, water: i32, pace: &mut Pace) {
         for (x, y, i) in grid.columns() {
             let over = self.tops[i] - water;
+            if x == 0 {
+                pace.spend(self.width).await;
+            }
             if self.tops[i] <= SEA_FLOOR as i32 {
                 continue;
             }
+            pace.spend(12).await;
             let slope = grid.slope(land, x, y);
             // Borders between two kinds of ground wander instead of following
             // a height exactly
@@ -374,10 +408,11 @@ impl Growing {
     }
 
     /// Step 7: one try in every few voxels, more likely to take where it suits.
-    fn plant(&mut self, land: &[i32], grid: &Grid, noise: &PerlinNoise, water: i32, seed: u32) {
+    async fn plant(&mut self, land: &[i32], grid: &Grid, noise: &PerlinNoise, water: i32, seed: u32, pace: &mut Pace) {
         const SPACING: i32 = 9;
         let mut rng = Rng::new(seed as u64, 0x7472_6565);
         for gy in 0..self.height / SPACING {
+            pace.spend(self.width * 2).await;
             for gx in 0..self.width / SPACING {
                 // Drawn whether or not they are used, so one place never
                 // changes what grows in the next
@@ -492,55 +527,57 @@ impl Grid {
 
 /// How far each column is from the nearest one off the footprint, in fifths of
 /// a voxel: 5 for a step across and 7 for a diagonal one.
-fn edge_distance(footprint: &Footprint, grid: &Grid) -> Vec<i32> {
+async fn edge_distance(footprint: &Footprint, grid: &Grid, pace: &mut Pace) -> Vec<i32> {
     let mut inside = vec![false; (footprint.width * footprint.height) as usize];
     footprint.cells.iter().for_each(|c| inside[(c.y * footprint.width + c.x) as usize] = true);
-    let mut d: Vec<i32> = grid
-        .columns()
-        .map(|(x, y, _)| {
-            let land = inside[(y / CELL_SIZE * footprint.width + x / CELL_SIZE) as usize];
-            let border = x == 0 || y == 0 || x == grid.width - 1 || y == grid.height - 1;
-            if !land {
-                0
-            } else if border {
-                5
-            } else {
-                i32::MAX / 2
-            }
-        })
-        .collect();
+    let mut d = Vec::with_capacity(grid.len());
+    for (x, y, _) in grid.columns() {
+        let land = inside[(y / CELL_SIZE * footprint.width + x / CELL_SIZE) as usize];
+        let border = x == 0 || y == 0 || x == grid.width - 1 || y == grid.height - 1;
+        d.push(match (land, border) {
+            (false, _) => 0,
+            (true, true) => 5,
+            (true, false) => i32::MAX / 2,
+        });
+        if x == 0 {
+            pace.spend(grid.width).await;
+        }
+    }
     let w = grid.width;
-    let inner = |x: i32, y: i32| x > 0 && y > 0 && x < grid.width - 1 && y < grid.height - 1;
-    let mut pass = |i: usize, steps: [(i32, i32); 4]| {
+    let pass = |d: &mut [i32], i: usize, steps: [(i32, i32); 4]| {
         for (o, cost) in steps {
             d[i] = d[i].min(d[(i as i32 + o) as usize] + cost);
         }
     };
-    for (x, y, i) in grid.columns().filter(|(x, y, _)| inner(*x, *y)) {
-        let _ = (x, y);
-        pass(i, [(-1, 5), (-w, 5), (-w - 1, 7), (-w + 1, 7)]);
-    }
-    for i in (0..grid.len()).rev() {
-        let (x, y) = (i as i32 % w, i as i32 / w);
-        if inner(x, y) {
-            pass(i, [(1, 5), (w, 5), (w + 1, 7), (w - 1, 7)]);
+    for y in 1..grid.height - 1 {
+        for x in 1..w - 1 {
+            pass(&mut d, grid.index(x, y), [(-1, 5), (-w, 5), (-w - 1, 7), (-w + 1, 7)]);
         }
+        pace.spend(w).await;
+    }
+    for y in (1..grid.height - 1).rev() {
+        for x in (1..w - 1).rev() {
+            pass(&mut d, grid.index(x, y), [(1, 5), (w, 5), (w + 1, 7), (w - 1, 7)]);
+        }
+        pace.spend(w).await;
     }
     d
 }
 
 /// Step 4: lets a drop of rain on every column run to the sea and cuts a valley
 /// along the way it goes, deeper the more water comes through.
-fn carve_valleys(land: &mut [i32], grid: &Grid, relief: &Relief, water: i32) {
+async fn carve_valleys(land: &mut [i32], grid: &Grid, relief: &Relief, water: i32, pace: &mut Pace) {
     // Small dips would swallow the water at once, so it runs over a smoothed
     // copy of the ground
     let mut smooth = land.to_vec();
-    blur(&mut smooth, grid, 4);
-    let mut order: Vec<u32> = (0..land.len() as u32).filter(|i| smooth[*i as usize] > water).collect();
-    order.sort_unstable_by_key(|i| (std::cmp::Reverse(smooth[*i as usize]), *i));
+    blur(&mut smooth, grid, 4, pace).await;
+    let order = highest_first(&smooth, water, pace).await;
     let around = grid.around();
     let mut flow = vec![1u32; land.len()];
-    for i in &order {
+    for (n, i) in order.iter().enumerate() {
+        if n % 1024 == 0 {
+            pace.spend(8192).await;
+        }
         let i = *i as usize;
         // Land never reaches the edge of the grid, so there is always a
         // neighbour on every side
@@ -572,14 +609,42 @@ fn carve_valleys(land: &mut [i32], grid: &Grid, relief: &Relief, water: i32) {
         .collect();
     // From a scratch one column wide to a valley with sides
     let peak = cut.clone();
-    blur(&mut cut, grid, 5);
+    blur(&mut cut, grid, 5, pace).await;
     for ((h, c), p) in land.iter_mut().zip(&cut).zip(&peak) {
         *h -= (c * 5 / 2).min(relief.valleys * UNIT) + p / 6;
     }
 }
 
+/// The columns above the water from the highest down, and from the first where
+/// they are level. Counts how many there are of every height instead of
+/// comparing them, as that can be stopped halfway.
+async fn highest_first(land: &[i32], water: i32, pace: &mut Pace) -> Vec<u32> {
+    const ROW: usize = 4096;
+    let top = land.iter().copied().max().unwrap_or(water).max(water);
+    let place = |h: i32| (top - h) as usize;
+    let mut next = vec![0u32; place(water) + 1];
+    for some in land.chunks(ROW) {
+        some.iter().filter(|h| **h > water).for_each(|h| next[place(*h)] += 1);
+        pace.spend(ROW as i32).await;
+    }
+    let mut before = 0;
+    for n in &mut next {
+        before += std::mem::replace(n, before);
+    }
+    let mut order = vec![0; before as usize];
+    for (row, some) in land.chunks(ROW).enumerate() {
+        for (i, h) in some.iter().enumerate().filter(|(_, h)| **h > water) {
+            let to = &mut next[place(*h)];
+            order[*to as usize] = (row * ROW + i) as u32;
+            *to += 1;
+        }
+        pace.spend(ROW as i32 * 2).await;
+    }
+    order
+}
+
 /// A box blur `reach` columns each way, along x and then y.
-fn blur(field: &mut [i32], grid: &Grid, reach: i32) {
+async fn blur(field: &mut [i32], grid: &Grid, reach: i32, pace: &mut Pace) {
     let (w, h) = (grid.width, grid.height);
     let mut line = Vec::new();
     let mut run = |start: i32, step: i32, count: i32, field: &mut [i32]| {
@@ -592,16 +657,26 @@ fn blur(field: &mut [i32], grid: &Grid, reach: i32) {
             sum += at(i + reach + 1) - at(i - reach);
         }
     };
-    (0..h).for_each(|y| run(y * w, 1, w, field));
-    (0..w).for_each(|x| run(x, w, h, field));
+    for y in 0..h {
+        run(y * w, 1, w, field);
+        pace.spend(w).await;
+    }
+    for x in 0..w {
+        run(x, w, h, field);
+        // Down the columns every number is far from the last in memory
+        pace.spend(h * 2).await;
+    }
 }
 
 /// Step 5: moves ground from slopes that are too steep to the foot of them.
-fn slump(land: &mut [i32], grid: &Grid, steepest: i32, floor: i32) {
+async fn slump(land: &mut [i32], grid: &Grid, steepest: i32, floor: i32, pace: &mut Pace) {
     let around = grid.around();
     let mut change = vec![0i32; land.len()];
     for _ in 0..12 {
         for (x, y, i) in grid.columns() {
+            if x == 0 {
+                pace.spend(grid.width * 2).await;
+            }
             if land[i] <= floor || x == 0 || y == 0 || x == grid.width - 1 || y == grid.height - 1 {
                 continue;
             }

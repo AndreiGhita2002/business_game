@@ -4,7 +4,6 @@
 
 use sim::{
     CELL_SIZE, CellPos, Command, Fixed, IslandSpec, PlayerId, Point, Rng, Simulation, TICKS_PER_SECOND, Terrain,
-    island_cells,
 };
 
 pub trait Script {
@@ -120,7 +119,7 @@ impl Script for Settler {
             let seed = (self.rng.next_u32() as u64) << 32 | self.rng.next_u32() as u64;
             let spec = IslandSpec::random(seed);
             let cell = CellPos { x: self.rng.below(w as u32) as i32, y: self.rng.below(h as u32) as i32 };
-            if island_cells(sim.terrain(), cell, &spec, sim.water_level()).is_some() {
+            if sim.room_for(cell, &spec).is_some() {
                 self.placed += 1;
                 return vec![Command::PlaceIsland { cell, spec }];
             }
@@ -151,7 +150,7 @@ mod tests {
             session.step();
             assert!(!session.sim().events().iter().any(|e| matches!(e, Event::Rejected { .. })));
         }
-        assert_eq!(session.sim().terrain().land().count(), 16);
+        assert_eq!(session.sim().terrain().land().count(), 28);
         assert_eq!(session.sim().vehicles().len(), 6);
     }
 

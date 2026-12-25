@@ -105,13 +105,14 @@ impl Reject {
 pub enum Event {
     PlayerAdded(PlayerId),
     WaterLevelChanged,
+    /// An island has grown, some time after it was asked for
     IslandPlaced {
         cells: Vec<CellPos>,
     },
     RouteAdded(RouteId),
     VehicleSpawned(VehicleId),
     VehicleRemoved(VehicleId),
-    /// A command did what it asked. Answers every command that was not refused.
+    /// A command did what it asked, or began to. Answers every command that was not refused.
     Accepted {
         player: PlayerId,
         sequence: u32,
@@ -154,9 +155,9 @@ impl Command {
                 world.emit(Event::WaterLevelChanged);
             }
             Command::PlaceIsland { cell, spec } => {
-                let cells =
-                    place_island(&mut world.terrain, *cell, spec, world.water_level).ok_or(Reject::InvalidIsland)?;
-                world.emit(Event::IslandPlaced { cells });
+                world.room_for(*cell, spec).ok_or(Reject::InvalidIsland)?;
+                let ready = world.tick + spec.size.ticks_to_grow();
+                world.growing.push(GrowingIsland { cell: *cell, spec: *spec, water: world.water_level, ready });
             }
             Command::AddRoute { points } => {
                 let id = world.routes.insert(Route::new(points.clone()).ok_or(Reject::InvalidRoute)?);

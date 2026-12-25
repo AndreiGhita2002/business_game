@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::growing::Nursery;
 use crate::*;
 
 /// What a new game starts from.
@@ -44,6 +45,8 @@ pub struct World {
     pub(crate) players: BTreeMap<PlayerId, Player>,
     pub(crate) companies: Pool<Company>,
     pub(crate) terrain: Terrain,
+    /// In the order they were placed
+    pub(crate) growing: Vec<GrowingIsland>,
     pub(crate) routes: Routes,
     pub(crate) vehicles: Vehicles,
     #[serde(skip)]
@@ -53,6 +56,14 @@ pub struct World {
 impl World {
     pub(crate) fn emit(&mut self, event: Event) {
         self.events.push(event);
+    }
+
+    /// The cells an island would cover, if there is neither land nor another
+    /// island on its way.
+    pub(crate) fn room_for(&self, at: CellPos, spec: &IslandSpec) -> Option<Vec<CellPos>> {
+        let cells = island_cells(&self.terrain, at, spec, self.water_level)?;
+        let taken = |c: &CellPos| self.growing.iter().any(|g| g.cells().any(|t| t == *c));
+        (!cells.iter().any(taken)).then_some(cells)
     }
 }
 
@@ -94,6 +105,7 @@ impl Checksums {
 pub struct Simulation {
     pub(crate) world: World,
     wind: WindField,
+    nursery: Nursery,
 }
 
 impl Simulation {
@@ -118,6 +130,7 @@ impl Simulation {
             players: BTreeMap::from([(0, host)]),
             companies,
             terrain,
+            growing: vec![],
             routes: Routes::default(),
             vehicles: Vehicles::default(),
             events: Vec::new(),
@@ -125,7 +138,7 @@ impl Simulation {
     }
 
     pub(crate) fn from_world(world: World) -> Simulation {
-        Simulation { wind: WindField::new(world.seed), world }
+        Simulation { wind: WindField::new(world.seed), world, nursery: Nursery::default() }
     }
 
     /// Runs one tick: the commands, in an order that does not depend on how
@@ -155,8 +168,43 @@ impl Simulation {
             });
         }
 
+        while let Some(i) = world.growing.iter().position(|g| g.ready <= world.tick) {
+            let island = world.growing.remove(i);
+            let cells: Vec<CellPos> = island.cells().collect();
+            put_island(&mut world.terrain, &cells, self.nursery.finish(&island));
+            world.emit(Event::IslandPlaced { cells });
+        }
         vehicles::advance(&mut world.vehicles, &world.routes);
         world.tick += 1;
+    }
+
+    /// Does a little of the work on the islands that are on their way, the one
+    /// needed first before the others. `false` when there is none left.
+    ///
+    /// Only for time to spare: it changes nothing in the world, and a step does
+    /// whatever is still missing by itself.
+    pub fn tend(&mut self) -> bool {
+        let mut order: Vec<&GrowingIsland> = self.world.growing.iter().collect();
+        order.sort_by_key(|g| g.ready);
+        // The first that is not finished has a slice done
+        order.iter().any(|g| !self.nursery.work(g))
+    }
+
+    /// Whether the next step would have to stop and grow an island first.
+    pub fn must_wait(&mut self) -> bool {
+        let World { tick, growing, .. } = &self.world;
+        growing.iter().filter(|g| g.ready <= *tick).any(|g| !self.nursery.is_done(g))
+    }
+
+    /// The islands placed but not there yet.
+    pub fn growing(&self) -> &[GrowingIsland] {
+        &self.world.growing
+    }
+
+    /// The cells an island would cover with the corner of its footprint at
+    /// `at`, or `None` where it cannot go.
+    pub fn room_for(&self, at: CellPos, spec: &IslandSpec) -> Option<Vec<CellPos>> {
+        self.world.room_for(at, spec)
     }
 
     /// How many ticks have run, and so the one the next step runs.
@@ -208,11 +256,12 @@ impl Simulation {
 
     pub fn checksums(&self) -> Checksums {
         // Taken apart by name, so that a new field cannot be forgotten here
-        let World { tick, seed, water_level, players, companies, terrain, routes, vehicles, events: _ } = &self.world;
+        let World { tick, seed, water_level, players, companies, terrain, growing, routes, vehicles, events: _ } =
+            &self.world;
         Checksums {
             core: hash(&(tick, seed, water_level)),
             players: hash(&(players, companies)),
-            terrain: terrain.hash(),
+            terrain: terrain.hash() ^ hash(growing).rotate_left(1),
             routes: hash(routes),
             vehicles: hash(vehicles),
         }
