@@ -1,0 +1,47 @@
+// What voxels are made of. Colours are as they look in even daylight.
+//   vary:        how much the colour differs from one voxel to the next
+//   roughness:   0 is a mirror, 1 is chalk
+//   reflectance: how much it reflects seen straight on; 0.04 is most things
+//   metal:       reflections take the colour of the material
+//   glow:        light of its own
+[
+    // The ground. The names are the simulation's.
+    (name: "Rock", colour: "7f7b78", vary: 0.10, roughness: 0.85),
+    (name: "Dirt", colour: "80603f", vary: 0.10, roughness: 0.95),
+    (name: "Grass", colour: "6a9a3c", vary: 0.09, roughness: 0.90),
+    (name: "DryGrass", colour: "a59c4f", vary: 0.09, roughness: 0.92),
+    (name: "Moss", colour: "4c7f38", vary: 0.10, roughness: 0.90),
+    (name: "Sand", colour: "e0cb95", vary: 0.05, roughness: 0.90),
+    (name: "RedSand", colour: "c98d58", vary: 0.06, roughness: 0.90),
+    (name: "Sandstone", colour: "b98959", vary: 0.10, roughness: 0.85),
+    (name: "Gravel", colour: "8f8b85", vary: 0.16, roughness: 0.90),
+    (name: "Snow", colour: "eef3f8", vary: 0.02, roughness: 0.55, reflectance: 0.06),
+    (name: "Ice", colour: "a4cfe2", vary: 0.04, roughness: 0.08, reflectance: 0.08),
+    (name: "SeaBed", colour: "b7ab82", vary: 0.08, roughness: 0.95),
+
+    // Plants
+    (name: "bark", colour: "664a33", vary: 0.12, roughness: 0.95),
+    (name: "birch bark", colour: "d9d4c8", vary: 0.12, roughness: 0.85),
+    (name: "oak leaves", colour: "4d7f2d", vary: 0.16, roughness: 0.80),
+    (name: "birch leaves", colour: "86a83a", vary: 0.16, roughness: 0.80),
+    (name: "pine needles", colour: "2f5f38", vary: 0.14, roughness: 0.85),
+    (name: "palm leaves", colour: "5e9436", vary: 0.12, roughness: 0.60),
+    (name: "cactus", colour: "4f7d42", vary: 0.10, roughness: 0.75),
+    (name: "shrub", colour: "5f8a38", vary: 0.16, roughness: 0.85),
+    (name: "dry shrub", colour: "98814c", vary: 0.16, roughness: 0.95),
+    (name: "flower", colour: "d8566a", vary: 0.10, roughness: 0.70),
+
+    // Things people make
+    (name: "plaster", colour: "e6dcc6", vary: 0.03, roughness: 0.85),
+    (name: "timber", colour: "7a5434", vary: 0.10, roughness: 0.80),
+    (name: "roof tiles", colour: "a8492f", vary: 0.12, roughness: 0.70),
+    (name: "stone blocks", colour: "8d8a86", vary: 0.12, roughness: 0.80),
+    (name: "glass", colour: "3b5563", vary: 0.02, roughness: 0.05, reflectance: 0.10),
+    (name: "lit window", colour: "ffd28a", vary: 0.02, roughness: 0.20, glow: 0.7),
+    (name: "blue paint", colour: "2c64ad", vary: 0.02, roughness: 0.22, reflectance: 0.06),
+    (name: "red paint", colour: "b5352c", vary: 0.02, roughness: 0.22, reflectance: 0.06),
+    (name: "yellow paint", colour: "e0ab2c", vary: 0.02, roughness: 0.22, reflectance: 0.06),
+    (name: "tyre", colour: "26262a", vary: 0.06, roughness: 0.90),
+    (name: "chrome", colour: "c9ced4", vary: 0.02, roughness: 0.18, metal: true),
+    (name: "headlight", colour: "fff3d0", vary: 0.0, roughness: 0.10, glow: 1.5),
+]
