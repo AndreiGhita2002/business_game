@@ -20,7 +20,7 @@ pub use gpu::Gpu;
 pub use models::{ModelId, ModelStore, Placed};
 pub use pipelines::heights_source;
 pub use renderer::{Frame, Highlight, Renderer, Stats};
-pub use vehicles::{number, vehicles};
+pub use vehicles::{number, vehicle_at, vehicles};
 
 /// The light, weather and quality settings a player can change.
 #[derive(Clone, Copy, Debug, PartialEq)]

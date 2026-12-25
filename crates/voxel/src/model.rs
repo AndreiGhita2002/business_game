@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use content::MaterialId;
+use glam::Vec3;
 
 use crate::Mesh;
 use crate::mesh::{Side, merge};
@@ -12,7 +13,69 @@ pub struct VoxelModel {
     voxels: Vec<MaterialId>,
 }
 
+/// Where a ray met a model.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct VoxelHit {
+    pub t: f32,
+    pub voxel: [i32; 3],
+    /// The way out through the face that was hit: where a new voxel would go
+    pub outward: [i32; 3],
+}
+
 impl VoxelModel {
+    /// The first voxel along a ray in the model's own space.
+    pub fn cast(&self, origin: Vec3, direction: Vec3) -> Option<VoxelHit> {
+        let mut best: Option<(f32, usize)> = Some((0.0, 0));
+        let mut end = f32::INFINITY;
+        for a in 0..3 {
+            if direction[a].abs() < 1e-7 {
+                if origin[a] < 0.0 || origin[a] >= self.size[a] as f32 {
+                    return None;
+                }
+                continue;
+            }
+            let (t0, t1) = (-origin[a] / direction[a], (self.size[a] as f32 - origin[a]) / direction[a]);
+            if t0.min(t1) > best.unwrap().0 {
+                best = Some((t0.min(t1), a));
+            }
+            end = end.min(t0.max(t1));
+        }
+        let (mut t, mut axis) = best.unwrap();
+        if t >= end {
+            return None;
+        }
+        let way = direction.to_array().map(|d| if d > 0.0 { 1 } else { -1 });
+        let start = origin + direction * t;
+        let mut p: [i32; 3] = std::array::from_fn(|a| (start[a].floor() as i32).clamp(0, self.size[a] - 1));
+        loop {
+            if !self.get(p).is_air() {
+                let mut outward = [0; 3];
+                outward[axis] = -way[axis];
+                return Some(VoxelHit { t, voxel: p, outward });
+            }
+            let next = |a: usize| {
+                let edge = (p[a] + (way[a] > 0) as i32) as f32;
+                if direction[a].abs() < 1e-7 { f32::INFINITY } else { (edge - origin[a]) / direction[a] }
+            };
+            axis = (0..3).min_by(|a, b| next(*a).total_cmp(&next(*b))).unwrap();
+            t = next(axis);
+            p[axis] += way[axis];
+            if !(0..self.size[axis]).contains(&p[axis]) {
+                return None;
+            }
+        }
+    }
+
+    /// The same voxels in a box of another size, moved by `by`. What no longer
+    /// fits is lost.
+    pub fn resized(&self, size: [i32; 3], by: [i32; 3]) -> VoxelModel {
+        let mut out = VoxelModel::new(size[0], size[1], size[2]);
+        for p in self.positions() {
+            out.set(std::array::from_fn(|a| p[a] + by[a]), self.get(p));
+        }
+        out
+    }
+
     pub fn new(x: i32, y: i32, z: i32) -> VoxelModel {
         assert!(x > 0 && y > 0 && z > 0 && x.max(y).max(z) <= 256);
         VoxelModel { size: [x, y, z], voxels: vec![MaterialId::AIR; (x * y * z) as usize] }
@@ -143,6 +206,40 @@ mod tests {
         let mut m = VoxelModel::new(size[0], size[1], size[2]);
         voxels.iter().for_each(|(p, id)| m.set(*p, *id));
         m
+    }
+
+    #[test]
+    fn a_ray_finds_the_first_voxel_and_the_face_it_came_in_by() {
+        let m = model([5, 5, 5], &[([2, 2, 2], A), ([4, 2, 2], B)]);
+        let at = |x: f32| Vec3::new(x, 2.5, 2.5);
+        let hit = m.cast(at(-3.0), Vec3::X).unwrap();
+        assert_eq!((hit.t, hit.voxel, hit.outward), (5.0, [2, 2, 2], [-1, 0, 0]));
+        assert_eq!(m.cast(at(9.0), -Vec3::X).unwrap().voxel, [4, 2, 2]);
+        assert_eq!(m.cast(at(-3.0), -Vec3::X), None);
+        assert_eq!(m.cast(Vec3::new(-3.0, 0.5, 0.5), Vec3::X), None);
+    }
+
+    /// Against stepping along in very small steps.
+    #[test]
+    fn a_ray_agrees_with_walking() {
+        let mut rng = sim::Rng::new(1, 8);
+        let mut n = |low: f32, high: f32| low + (high - low) * (rng.next_u32() as f32 / u32::MAX as f32);
+        let mut m = VoxelModel::new(6, 7, 8);
+        for p in m.positions() {
+            m.set(p, MaterialId((n(0.0, 1.0) < 0.12) as u8));
+        }
+        let mut differ = 0;
+        for _ in 0..2000 {
+            let o = Vec3::new(n(-4.0, 10.0), n(-4.0, 10.0), n(-4.0, 12.0));
+            let d = Vec3::new(n(-1.0, 1.0), n(-1.0, 1.0), n(-1.0, 1.0)).normalize_or(Vec3::X);
+            let slow = (0..6000).map(|i| o + d * (i as f32 * 0.005)).find_map(|p| {
+                let v = p.floor().as_ivec3().to_array();
+                (!m.get(v).is_air()).then_some(v)
+            });
+            differ += (m.cast(o, d).map(|h| h.voxel) != slow) as i32;
+        }
+        // Tiny steps can jump over an edge
+        assert!(differ < 20, "{differ}");
     }
 
     #[test]

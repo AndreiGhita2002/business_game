@@ -1,0 +1,129 @@
+(
+    variants: {
+        "car.red": {
+            "blue paint": "red paint",
+        },
+        "car.yellow": {
+            "blue paint": "yellow paint",
+        },
+    },
+    parts: [
+        (
+            name: "body",
+            parent: None,
+            pivot: (4.0, 2.0, -1.0),
+            at: (0.0, 0.0, 0.0),
+            turn: (0.0, -0.0, 0.0),
+            wheel: false,
+            materials: {
+                'a': "blue paint",
+                'b': "chrome",
+                'c': "red paint",
+                'd': "headlight",
+                'e': "glass",
+            },
+            layers: [
+                [
+                    "aaaaaaab",
+                    "aaaaaaab",
+                    "aaaaaaab",
+                    "aaaaaaab",
+                ],
+                [
+                    "caaaaaad",
+                    "aaaaaaaa",
+                    "aaaaaaaa",
+                    "caaaaaad",
+                ],
+                [
+                    "..eeee..",
+                    "..eeee..",
+                    "..eeee..",
+                    "..eeee..",
+                ],
+                [
+                    "..aaaa..",
+                    "..aaaa..",
+                    "..aaaa..",
+                    "..aaaa..",
+                ],
+            ],
+        ),
+        (
+            name: "wheel 1",
+            parent: Some(0),
+            pivot: (1.0, 0.5, 1.0),
+            at: (-2.5, -2.3, 1.0),
+            turn: (0.0, -0.0, 0.0),
+            wheel: true,
+            materials: {
+                'a': "tyre",
+            },
+            layers: [
+                [
+                    "aa",
+                ],
+                [
+                    "aa",
+                ],
+            ],
+        ),
+        (
+            name: "wheel 2",
+            parent: Some(0),
+            pivot: (1.0, 0.5, 1.0),
+            at: (2.5, -2.3, 1.0),
+            turn: (0.0, -0.0, 0.0),
+            wheel: true,
+            materials: {
+                'a': "tyre",
+            },
+            layers: [
+                [
+                    "aa",
+                ],
+                [
+                    "aa",
+                ],
+            ],
+        ),
+        (
+            name: "wheel 3",
+            parent: Some(0),
+            pivot: (1.0, 0.5, 1.0),
+            at: (-2.5, 2.3, 1.0),
+            turn: (0.0, -0.0, 0.0),
+            wheel: true,
+            materials: {
+                'a': "tyre",
+            },
+            layers: [
+                [
+                    "aa",
+                ],
+                [
+                    "aa",
+                ],
+            ],
+        ),
+        (
+            name: "wheel 4",
+            parent: Some(0),
+            pivot: (1.0, 0.5, 1.0),
+            at: (2.5, 2.3, 1.0),
+            turn: (0.0, -0.0, 0.0),
+            wheel: true,
+            materials: {
+                'a': "tyre",
+            },
+            layers: [
+                [
+                    "aa",
+                ],
+                [
+                    "aa",
+                ],
+            ],
+        ),
+    ],
+)

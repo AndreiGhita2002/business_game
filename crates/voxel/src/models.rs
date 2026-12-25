@@ -1,4 +1,4 @@
-//! Models made in code, until there is a tool to draw them with.
+//! Plants, which are grown in code so that no two need be alike.
 
 use content::{MaterialId, Materials};
 use glam::Vec3;
@@ -141,58 +141,4 @@ pub fn plant(species: PlantSpecies, variant: u32, materials: &Materials) -> Part
             m
         }
     })
-}
-
-/// Eight voxels long, pointing along +x. The body, then a wheel, and where the
-/// four wheels' hubs go in the body.
-pub fn car(paint: &str, materials: &Materials) -> (Part, Part, [Vec3; 4]) {
-    let id = |name| materials.need(name);
-    let (paint, tyre) = (id(paint), id("tyre"));
-    let mut body = VoxelModel::new(8, 4, 4);
-    body.fill([0, 0, 0], [7, 3, 1], paint);
-    body.fill([2, 0, 2], [5, 3, 2], id("glass"));
-    body.fill([2, 0, 3], [5, 3, 3], paint);
-    for y in [0, 3] {
-        body.set([7, y, 1], id("headlight"));
-        body.set([0, y, 1], id("red paint"));
-    }
-    body.fill([7, 0, 0], [7, 3, 0], id("chrome"));
-    let mut wheel = VoxelModel::new(2, 1, 2);
-    wheel.fill([0, 0, 0], [1, 0, 1], tyre);
-    // The body rides one voxel off the ground
-    let body = Part { model: body, pivot: Vec3::new(4.0, 2.0, -1.0) };
-    let wheel = Part { model: wheel, pivot: Vec3::new(1.0, 0.5, 1.0) };
-    let hubs = [(-2.5, -2.3), (2.5, -2.3), (-2.5, 2.3), (2.5, 2.3)].map(|(x, y)| Vec3::new(x, y, 1.0));
-    (body, wheel, hubs)
-}
-
-pub fn house(materials: &Materials) -> Part {
-    let id = |name| materials.need(name);
-    let mut m = VoxelModel::new(20, 16, 24);
-    let (wall, beam, roof) = (id("plaster"), id("timber"), id("roof tiles"));
-    m.fill([2, 2, 0], [17, 13, 1], id("stone blocks"));
-    m.fill([2, 2, 2], [17, 13, 12], wall);
-    for (x, y) in [(2, 2), (17, 2), (2, 13), (17, 13)] {
-        m.fill([x, y, 2], [x, y, 12], beam);
-    }
-    m.fill([2, 2, 7], [17, 13, 7], beam);
-    for side in [2, 13] {
-        for x in [4, 13] {
-            m.fill([x, side, 3], [x + 2, side, 5], id("glass"));
-            m.fill([x, side, 9], [x + 2, side, 11], id(if x == 4 { "lit window" } else { "glass" }));
-        }
-    }
-    m.fill([8, 2, 1], [11, 2, 6], beam);
-    // The roof runs along x, over the walls on every side
-    for i in 0..=8 {
-        m.fill([1, i, 13 + i.min(7)], [18, i, 13 + i.min(7)], roof);
-        m.fill([1, 15 - i, 13 + i.min(7)], [18, 15 - i, 13 + i.min(7)], roof);
-        if i > 2 {
-            for x in [2, 17] {
-                m.fill([x, i, 13], [x, 15 - i, 12 + i.min(7)], wall);
-            }
-        }
-    }
-    m.fill([13, 9, 13], [15, 11, 22], id("stone blocks"));
-    Part::standing(m)
 }

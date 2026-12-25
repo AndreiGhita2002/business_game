@@ -4,7 +4,7 @@ use bytemuck::{Pod, Zeroable};
 use content::Materials;
 use glam::{Quat, Vec3};
 use sim::PlantSpecies;
-use voxel::{Mesh, Part, Vertex};
+use voxel::{Figure, Mesh, Part, Vertex};
 
 /// How many models each species of plant has.
 pub const PLANT_VARIANTS: u32 = 4;
@@ -33,29 +33,51 @@ struct Model {
 /// Every model there is, in one vertex buffer.
 pub struct ModelStore {
     models: Vec<Model>,
-    names: BTreeMap<String, Vec<ModelId>>,
     vertices: Vec<Vertex>,
-    car_hubs: [Vec3; 4],
+    figures: BTreeMap<String, Shown>,
+    /// How many of the models and vertices are plants, which come first
+    plants: (usize, usize),
+}
+
+/// A figure and the model each of its parts became.
+struct Shown {
+    figure: Figure,
+    models: Vec<ModelId>,
 }
 
 impl ModelStore {
     pub fn new(materials: &Materials) -> ModelStore {
-        let mut store =
-            ModelStore { models: vec![], names: BTreeMap::new(), vertices: vec![], car_hubs: [Vec3::ZERO; 4] };
+        let mut store = ModelStore { models: vec![], vertices: vec![], figures: BTreeMap::new(), plants: (0, 0) };
         for species in PlantSpecies::ALL {
             for variant in 0..PLANT_VARIANTS {
-                store.add(&voxel::plant(species, variant, materials));
+                let plant = voxel::plant(species, variant, materials);
+                store.add(&plant);
             }
         }
-        for paint in ["blue", "red", "yellow"] {
-            let (body, wheel, hubs) = voxel::car(&format!("{paint} paint"), materials);
-            let parts = vec![store.add(&body), store.add(&wheel)];
-            store.names.insert(format!("car.{paint}"), parts);
-            store.car_hubs = hubs;
+        store.plants = (store.models.len(), store.vertices.len());
+        for (name, text) in content::MODELS {
+            let figure = Figure::read(text, materials).unwrap_or_else(|e| panic!("content/models/{name}.ron: {e}"));
+            store.insert(name, figure, materials);
         }
-        let house = store.add(&voxel::house(materials));
-        store.names.insert("house".into(), vec![house]);
         store
+    }
+
+    /// Adds a figure and its variants, in place of any that had their names.
+    pub(crate) fn insert(&mut self, name: &str, figure: Figure, materials: &Materials) {
+        for (variant, swaps) in &figure.variants {
+            let painted = figure.repainted(swaps, materials);
+            self.figures.insert(variant.clone(), Shown { figure: painted, models: vec![] });
+        }
+        self.figures.insert(name.into(), Shown { figure, models: vec![] });
+        // All of them again: there are few, and it leaves no holes
+        self.models.truncate(self.plants.0);
+        self.vertices.truncate(self.plants.1);
+        let mut figures = std::mem::take(&mut self.figures);
+        for shown in figures.values_mut() {
+            let parts = shown.figure.parts().iter();
+            shown.models = parts.map(|p| self.add(&Part { model: p.model.clone(), pivot: p.pivot })).collect();
+        }
+        self.figures = figures;
     }
 
     fn add(&mut self, part: &Part) -> ModelId {
@@ -99,14 +121,18 @@ impl ModelStore {
         ModelId(species as u32 * PLANT_VARIANTS + variant as u32 % PLANT_VARIANTS)
     }
 
-    /// Everything a named model is made of. An unknown name gets a car, so
-    /// that a missing model shows as something odd rather than as nothing.
-    pub fn named(&self, name: &str) -> &[ModelId] {
-        self.names.get(name).unwrap_or(&self.names["car.yellow"])
+    fn shown(&self, name: &str) -> &Shown {
+        self.figures.get(name).unwrap_or(&self.figures["car.yellow"])
+    }
+
+    /// An unknown name gets a car, so that a missing model shows as something
+    /// odd rather than as nothing.
+    pub fn figure(&self, name: &str) -> &Figure {
+        &self.shown(name).figure
     }
 
     pub fn names(&self) -> impl Iterator<Item = &str> {
-        self.names.keys().map(String::as_str)
+        self.figures.keys().map(String::as_str)
     }
 
     /// `at` is where the model's pivot goes.
@@ -115,15 +141,12 @@ impl ModelStore {
         Placed { at: corner.extend(give).to_array(), turn: turn.to_array() }
     }
 
-    /// A car and its wheels, standing at `at` and turned `rolled` radians.
-    pub fn place_car(&self, name: &str, at: Vec3, turn: Quat, rolled: f32) -> Vec<(ModelId, Placed)> {
-        let parts = self.named(name);
-        let mut out = vec![(parts[0], self.place(parts[0], at, turn, 0.0))];
-        if let Some(wheel) = parts.get(1) {
-            let spin = turn * Quat::from_rotation_y(rolled);
-            out.extend(self.car_hubs.iter().map(|hub| (*wheel, self.place(*wheel, at + turn * *hub, spin, 0.0))));
-        }
-        out
+    /// Every part of a named figure standing at `at`, its wheels turned
+    /// `rolled` radians.
+    pub fn place_figure(&self, name: &str, at: Vec3, turn: Quat, rolled: f32) -> impl Iterator<Item = (ModelId, Placed)> {
+        let shown = self.shown(name);
+        let poses = shown.figure.poses(rolled).into_iter();
+        poses.zip(&shown.models).map(move |((p, t), id)| (*id, self.place(*id, at + turn * p, turn * t, 0.0)))
     }
 }
 

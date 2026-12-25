@@ -145,8 +145,8 @@ fn props(models: &ModelStore, middle: Vec2, ground: impl Fn(Vec2) -> f32) -> Vec
     };
     for (i, name) in ["car.blue", "car.red", "car.yellow"].iter().enumerate() {
         let turn = Quat::from_rotation_z(0.5 * i as f32);
-        out.extend(models.place_car(name, at(-24.0 + 14.0 * i as f32, -16.0), turn, 0.0));
+        out.extend(models.place_figure(name, at(-24.0 + 14.0 * i as f32, -16.0), turn, 0.0));
     }
-    out.push((models.named("house")[0], models.place(models.named("house")[0], at(0.0, 6.0), Quat::IDENTITY, 0.0)));
+    out.extend(models.place_figure("house", at(0.0, 6.0), Quat::IDENTITY, 0.0));
     out
 }

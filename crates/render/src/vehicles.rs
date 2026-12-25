@@ -1,5 +1,5 @@
 use glam::{Mat3, Quat, Vec3};
-use sim::{Fixed, Point, Route, Simulation};
+use sim::{Fixed, Point, Route, Simulation, Vehicle, VehicleId};
 
 use crate::{ModelId, ModelStore, Placed};
 
@@ -28,24 +28,67 @@ fn stance(route: &Route, distance: Fixed, backwards: bool) -> (Vec3, Quat) {
     ((front + rear) / 2.0, turn)
 }
 
-/// Every vehicle, `fraction` of the way from the last tick to the next.
-pub fn vehicles(sim: &Simulation, models: &ModelStore, fraction: f32) -> Vec<(ModelId, Placed)> {
+/// Where every vehicle is, `fraction` of the way from the last tick to the
+/// next: which one, its place, how it is turned and how far its wheels are.
+fn stances(sim: &Simulation, fraction: f32) -> impl Iterator<Item = (VehicleId, &Vehicle, Vec3, Quat, f32)> {
     let ahead = Fixed((fraction as f64 * Fixed::ONE.0 as f64) as i64);
-    let mut out = Vec::new();
-    for (_, v) in sim.vehicles().iter() {
-        let Some(route) = sim.routes().get(v.route) else { continue };
+    sim.vehicles().iter().filter_map(move |(id, v)| {
+        let route = sim.routes().get(v.route)?;
         // Speed only changes on a tick, so where it will be is known already
         let distance = v.distance + v.speed * ahead;
         let (at, turn) = stance(route, distance, v.speed < Fixed::ZERO);
-        let rolled = number(distance) / WHEEL_RADIUS * number(v.speed).signum();
-        out.extend(models.place_car(&v.model, at, turn, rolled));
-    }
-    out
+        Some((id, v, at, turn, number(distance) / WHEEL_RADIUS * number(v.speed).signum()))
+    })
+}
+
+/// Every vehicle, as models to draw.
+pub fn vehicles(sim: &Simulation, models: &ModelStore, fraction: f32) -> Vec<(ModelId, Placed)> {
+    stances(sim, fraction).flat_map(|(_, v, at, turn, rolled)| models.place_figure(&v.model, at, turn, rolled)).collect()
+}
+
+/// The first vehicle along a ray, and how far that is.
+pub fn vehicle_at(
+    sim: &Simulation,
+    models: &ModelStore,
+    fraction: f32,
+    origin: Vec3,
+    direction: Vec3,
+) -> Option<(VehicleId, f32)> {
+    let hits = stances(sim, fraction).filter_map(|(id, v, at, turn, _)| {
+        let back = turn.inverse();
+        let (_, hit) = models.figure(&v.model).cast(back * (origin - at), back * direction)?;
+        Some((id, hit.t))
+    });
+    hits.min_by(|a, b| a.1.total_cmp(&b.1))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_ray_finds_the_car_it_goes_through() {
+        use sim::{Command, StampedCommand, WorldSettings};
+        let mut sim = Simulation::new(&WorldSettings::ocean(1));
+        let corners = [(100, 100), (300, 100), (300, 200), (100, 200)];
+        let route = Command::AddRoute { points: corners.map(|(x, y)| Point::int(x, y, 60)).to_vec() };
+        sim.step(&[StampedCommand { tick: 0, player: 0, sequence: 0, command: route }]);
+        let route = sim.routes().iter().next().unwrap().0;
+        let spawn = |distance| Command::SpawnVehicle {
+            route,
+            distance: Fixed::int(distance),
+            speed: Fixed::ZERO,
+            model: "car.red".into(),
+        };
+        for (i, d) in [40, 80].into_iter().enumerate() {
+            sim.step(&[StampedCommand { tick: sim.tick(), player: 0, sequence: i as u32 + 1, command: spawn(d) }]);
+        }
+        let models = ModelStore::new(&content::Materials::built_in());
+        let down = |x| vehicle_at(&sim, &models, 0.0, Vec3::new(x, 100.2, 90.0), -Vec3::Z).map(|(id, _)| id);
+        let ids: Vec<_> = sim.vehicles().iter().map(|(id, _)| Some(id)).collect();
+        assert_eq!([down(140.2), down(180.2), down(160.0)], [ids[0], ids[1], None]);
+        assert_eq!(vehicles(&sim, &models, 0.5).len(), 10, "a body and four wheels each");
+    }
 
     #[test]
     fn a_car_faces_along_the_route_and_swings_round_corners() {

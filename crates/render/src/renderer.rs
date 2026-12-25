@@ -241,6 +241,16 @@ impl Renderer {
         gpu.queue.write_buffer(&self.materials, 0, bytemuck::cast_slice(&material_bytes(materials)));
     }
 
+    /// Adds a figure, or puts it in place of the one that had its name.
+    pub fn set_figure(&mut self, gpu: &Gpu, name: &str, figure: voxel::Figure, materials: &Materials) {
+        self.models.insert(name, figure, materials);
+        self.model_vertices = gpu.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("models"),
+            contents: bytemuck::cast_slice(self.models.vertices()),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+    }
+
     /// The heights the picture was drawn from, for finding what is under the
     /// mouse.
     pub fn heights(&self) -> &voxel::HeightMap {
