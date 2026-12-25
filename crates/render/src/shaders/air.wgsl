@@ -21,13 +21,21 @@ fn air_vertex(@builtin(vertex_index) i: u32) -> Screen {
 
 const FAR: f32 = 1e9;
 
-fn unprojected(uv: vec2<f32>, depth: f32) -> vec3<f32> {
-    let p = g.unproject * vec4<f32>(uv * vec2<f32>(2.0, -2.0) + vec2<f32>(-1.0, 1.0), depth, 1.0);
-    return p.xyz / p.w;
+// Which way a place in the picture is, one long along the middle of the view.
+// Out of the turn in the matrix alone: going through places in the world loses
+// the last digits far from its corner, and all the water would tremble by a
+// pixel when the camera moves.
+fn way_to(uv: vec2<f32>) -> vec3<f32> {
+    let m = g.view_projection;
+    let right = vec3<f32>(m[0].x, m[1].x, m[2].x);
+    let up = vec3<f32>(m[0].y, m[1].y, m[2].y);
+    let forward = vec3<f32>(m[0].w, m[1].w, m[2].w);
+    let at = uv * vec2<f32>(2.0, -2.0) + vec2<f32>(-1.0, 1.0);
+    return forward + right * (at.x / dot(right, right)) + up * (at.y / dot(up, up));
 }
 
 fn looking(uv: vec2<f32>) -> vec3<f32> {
-    return normalize(unprojected(uv, 1.0) - g.camera.xyz);
+    return normalize(way_to(uv));
 }
 
 // How far it is to whatever is drawn there, FAR for nothing.
@@ -35,7 +43,8 @@ fn solid_distance(uv: vec2<f32>) -> f32 {
     let size = vec2<f32>(textureDimensions(scene_depth));
     let d = textureLoad(scene_depth, vec2<i32>(clamp(uv * size, vec2<f32>(0.0), size - 1.0)), 0);
     if d <= 0.0 { return FAR; }
-    return distance(unprojected(uv, d), g.camera.xyz);
+    // Depth is the near plane's distance over this one's
+    return g.view_projection[3].z / d * length(way_to(uv));
 }
 
 fn plane(direction: vec3<f32>, z: f32) -> f32 {
@@ -46,37 +55,148 @@ fn noise(p: vec3<f32>) -> f32 {
     return textureSampleLevel(noise_volume, smooth_sampler, p, 0.0).r;
 }
 
-// The surface's lean. Four trains of waves that run roughly with the wind, and
-// ripples over them.
-fn wave_lean(p: vec2<f32>, distance: f32) -> vec2<f32> {
+// How many voxels a pixel covers on the water, across the view and along it.
+fn footprint(direction: vec3<f32>, distance: f32) -> vec2<f32> {
+    let m = g.view_projection;
+    let across = distance * 2.0 * g.screen.w / length(vec3<f32>(m[0].y, m[1].y, m[2].y));
+    return vec2<f32>(across, across / max(-direction.z, 0.02));
+}
+
+// How well something this long can be seen, so that nothing is ever smaller
+// than a pixel: it would flicker.
+fn visible(length: f32, pixel: f32) -> f32 {
+    return 1.0 - smoothstep(0.12, 0.40, pixel / length);
+}
+
+// The open sea's lean, and how high it stands: a low swell, and ripples over it.
+//
+// The wind only decides how high each train of waves is, never which way it
+// runs or how far it has come. The wind turns all the time, and a pattern that
+// turned with it would swing round the corner of the world, thousands of voxels
+// away, faster than any wave.
+fn wave_lean(p: vec2<f32>, direction: vec3<f32>, pixel: vec2<f32>) -> vec3<f32> {
     let time = g.camera.w;
-    let wind = normalize(g.wind.xy + vec2<f32>(1e-3, 0.0));
-    let rough = 0.35 + g.wind.z;
+    let view = normalize(direction.xy + vec2<f32>(1e-5, 0.0));
     var lean = vec2<f32>(0.0);
+    var lift = 0.0;
     // Rougher here and calmer there, or the trains look drawn with a comb
-    let calm = 0.25 + 1.3 * noise(vec3<f32>(p / 390.0, time * 0.01));
-    var length = 34.0;
-    var angle = 0.35;
-    for (var i = 0; i < 4; i++) {
-        let s = sin(angle);
-        let c = cos(angle);
-        let way = vec2<f32>(wind.x * c - wind.y * s, wind.x * s + wind.y * c);
+    let calm = 0.3 + 1.2 * noise(vec3<f32>(p / 710.0, time * 0.002));
+    var length = 97.0;
+    var way = vec2<f32>(0.94, 0.34);
+    for (var i = 0; i < 6; i++) {
         let k = 2.0 * PI / length;
         // Longer waves run faster, as they do
-        let phase = dot(p, way) * k + 5.0 * calm - time * sqrt(k * 26.0);
-        // Waves smaller than a pixel would only sparkle
-        let seen = 1.0 - smoothstep(length * 12.0, length * 42.0, distance);
-        lean += way * cos(phase) * 0.055 * rough * seen * calm;
-        length *= 0.62;
-        angle = -angle * 1.7;
+        let phase = dot(p, way) * k + 6.0 * calm - time * sqrt(k * 8.0);
+        let along = abs(dot(way, view));
+        let seen = visible(length, mix(pixel.x, pixel.y, along));
+        let blown = max(dot(way, g.wind.xy) / 16.0, 0.0);
+        let high = (0.006 + 0.012 * blown) * seen * calm;
+        lean += way * cos(phase) * high;
+        lift += sin(phase) * high / k;
+        length *= 0.72;
+        // Further round by the golden angle, so any wind finds some to push
+        way = vec2<f32>(way.x * -0.7374 - way.y * 0.6755, way.x * 0.6755 + way.y * -0.7374);
     }
-    let near = 1.0 - smoothstep(120.0, 900.0, distance);
-    let drift = wind * time * 0.02;
-    let q = vec3<f32>(p / 46.0 - drift, time * 0.045);
+    let ripples = visible(10.0, pixel.y);
+    if ripples <= 0.0 { return vec3<f32>(lean, lift); }
+    // The noise's finest grain is a 32nd of its size, and that goes for time too
+    let q = vec3<f32>((p - g.clouds.xy * 0.12) / 170.0, time * 0.008);
     let e = 0.02;
     let here = noise(q);
-    lean += vec2<f32>(noise(q + vec3<f32>(e, 0.0, 0.0)) - here, noise(q + vec3<f32>(0.0, e, 0.0)) - here) * 1.5 * rough * near;
-    return lean;
+    let slope = vec2<f32>(noise(q + vec3<f32>(e, 0.0, 0.0)) - here, noise(q + vec3<f32>(0.0, e, 0.0)) - here);
+    return vec3<f32>(lean + slope * (0.22 + 0.25 * g.wind.z) * ripples, lift);
+}
+
+const SHORE_REACH: f32 = 32.0;
+
+// The way to the nearest land and how far it is, SHORE_REACH if there is none
+// that close. Goes down through the heights, where each level has the highest
+// of four below it, and leaves out every square that is too far away or holds
+// no land.
+fn shore(p: vec2<f32>, finest: u32) -> vec3<f32> {
+    var best = vec3<f32>(0.0, 0.0, SHORE_REACH);
+    // Squares still to look into: x, y and level in 13, 13 and 4 bits. No more
+    // than three are left behind on each level
+    var stack: array<u32, 24>;
+    var waiting = 0;
+    // Four squares of the first level hold all that is within reach
+    let top = 6u;
+    let most = vec2<i32>(textureDimensions(ground_heights, i32(top))) - 1;
+    let corner = vec2<i32>(floor((p - SHORE_REACH) / f32(1u << top)));
+    for (var i = 0; i < 4; i++) {
+        let c = corner + vec2<i32>(i & 1, i >> 1u);
+        if all(c >= vec2<i32>(0)) && all(c <= most) && ground_height(c, i32(top)) > g.world.z {
+            stack[waiting] = u32(c.x) | (u32(c.y) << 13u) | (top << 26u);
+            waiting += 1;
+        }
+    }
+    for (var i = 0; i < 128 && waiting > 0; i++) {
+        waiting -= 1;
+        let square = stack[waiting];
+        let level = (square >> 26u) - 1u;
+        let c = vec2<i32>(vec2<u32>(square & 0x1fffu, (square >> 13u) & 0x1fffu) * 2u);
+        let width = f32(1u << level);
+        // Something nearer may have been found since it was put there
+        let whole = vec2<f32>(c) * width;
+        if distance(clamp(p, whole, whole + 2.0 * width), p) >= best.z { continue; }
+        // The nearest of the four goes on last and is looked into first
+        let near = vec2<i32>(p >= vec2<f32>(c + 1) * width);
+        for (var j = 3; j >= 0; j--) {
+            let o = c + abs(near - vec2<i32>(j & 1, j >> 1u));
+            let low = vec2<f32>(o) * width;
+            let to = clamp(p, low, low + width) - p;
+            let far = length(to);
+            if far >= best.z || ground_height(o, i32(level)) <= g.world.z { continue; }
+            if level <= finest {
+                best = vec3<f32>(to, far);
+            } else {
+                stack[waiting] = u32(o.x) | (u32(o.y) << 13u) | (level << 26u);
+                waiting += 1;
+            }
+        }
+    }
+    return best;
+}
+
+struct Surf {
+    lean: vec2<f32>,
+    lift: f32,
+    foam: f32,
+}
+
+// Waves that roll in to the nearest shore, and the foam they arrive with.
+fn surf(p: vec2<f32>, pixel: vec2<f32>) -> Surf {
+    let near = shore(p, u32(clamp(log2(max(pixel.x, 1.0)), 0.0, 4.0)));
+    let off = near.z;
+    if off >= SHORE_REACH { return Surf(vec2<f32>(0.0), 0.0, 0.0); }
+    let time = g.camera.w;
+    let shallow = max(g.world.z - height_near(p, 0), 0.0);
+    // Not the same all along the coast, nor the next time
+    let wide = noise(vec3<f32>(p / 520.0, 0.3 + time * 0.001));
+    let some = smoothstep(0.25, 0.7, noise(vec3<f32>(p / 380.0, 0.8 + time * 0.004)));
+    let beat = time * 0.95 + wide * 14.0;
+    let length = 15.0;
+    let phase = off * 2.0 * PI / length + beat;
+    // They rise as they come in. Off a steep coast it is too deep to
+    let height = (1.0 - smoothstep(12.0, SHORE_REACH - 1.0, off)) * smoothstep(0.0, 4.0, off)
+        * (0.35 + 0.65 * some) * (1.0 - 0.6 * smoothstep(6.0, 24.0, shallow)) * visible(length, pixel.y);
+    let crest = 0.5 + 0.5 * cos(phase);
+    var out: Surf;
+    out.lean = near.xy / max(off, 0.5) * sin(phase) * crest * 0.17 * height;
+    out.lift = (crest * crest - 0.375) * height;
+    out.foam = 0.0;
+    if off > 18.0 { return out; }
+
+    let lace = noise(vec3<f32>(p / 60.0, time * 0.006)) * 0.6 + noise(vec3<f32>(p.yx / 97.0, 0.5 - time * 0.005)) * 0.4;
+    // Each wave turns white over its last few voxels
+    let breaking = crest * crest * crest * (1.0 - smoothstep(4.0, 18.0, off)) * smoothstep(0.36, 0.60, lace + 0.10 * some)
+        * (1.0 - smoothstep(5.0, 14.0, shallow)) * visible(length, pixel.y);
+    // and runs up the sand, where a rim of it stays
+    let arrived = 0.5 + 0.5 * cos(beat - 0.6);
+    let rim = 1.0 + 2.8 * arrived * (0.4 + 0.6 * some) + 4.0 * (lace - 0.5);
+    let swash = (1.0 - smoothstep(rim - 1.4, rim + 1.4, off)) * (0.45 + 0.4 * arrived);
+    out.foam = max(breaking * (0.5 + 0.5 * some), swash);
+    return out;
 }
 
 // The light on something under or beside the water that is only seen in it.
@@ -92,11 +212,20 @@ fn sea_floor(p: vec2<f32>) -> vec3<f32> {
 
 fn sea(uv: vec2<f32>, direction: vec3<f32>, distance: f32, behind: f32) -> vec3<f32> {
     let p = g.camera.xyz + direction * distance;
-    let lean = wave_lean(p.xy, distance);
+    let pixel = footprint(direction, distance);
+    let coast = surf(p.xy, pixel);
+    let swell = wave_lean(p.xy, direction, pixel);
+    let lean = swell.xy + coast.lean;
     let n = normalize(vec3<f32>(-lean, 1.0));
 
-    // What is seen through it, moved about by the waves
-    var seen_at = uv + lean * 0.30 * min(60.0 / distance, 0.12) * vec2<f32>(1.0, -1.0) * 4.0;
+    // What is seen through it, moved about by the waves. A leaning surface
+    // bends what is under it by a quarter of its lean for every voxel of water
+    let view = g.view_projection;
+    let bent = lean * 0.25 * clamp(behind - distance, 0.0, 40.0) / distance;
+    var seen_at = uv + 0.5 * vec2<f32>(
+        dot(vec2<f32>(view[0].x, view[1].x), bent),
+        -dot(vec2<f32>(view[0].y, view[1].y), bent),
+    );
     var bottom = solid_distance(seen_at);
     if bottom < distance {
         // That is something in front of the water, not under it
@@ -118,12 +247,15 @@ fn sea(uv: vec2<f32>, direction: vec3<f32>, distance: f32, behind: f32) -> vec3<
     let thick = deep * 0.75 + max(bottom - distance, 0.0) * 0.35;
 
     // Light dances on the bottom where it is shallow
-    let caustic = noise(vec3<f32>(bed.xy / 30.0, g.camera.w * 0.09)) - noise(vec3<f32>(bed.yx / 23.0, 0.4 - g.camera.w * 0.07));
-    through *= 1.0 + 0.55 * sun * pow(1.0 - min(abs(caustic) * 9.0, 1.0), 3.0) * exp(-deep * 0.12);
+    let dance = exp(-deep * 0.12) * visible(5.0, pixel.y);
+    if dance > 0.01 {
+        let caustic = noise(vec3<f32>(bed.xy / 75.0, g.camera.w * 0.012)) - noise(vec3<f32>(bed.yx / 59.0, 0.4 - g.camera.w * 0.010));
+        through *= 1.0 + 0.45 * sun * pow(1.0 - min(abs(caustic) * 9.0, 1.0), 3.0) * dance;
+    }
 
     let light = ambient(vec3<f32>(0.0, 0.0, 1.0)) + g.sun_light.rgb * sun * max(g.sun.z, 0.0);
     let kept = exp(-thick * vec3<f32>(0.200, 0.062, 0.046));
-    var c = through * kept + vec3<f32>(0.010, 0.095, 0.125) * light * (1.0 - kept);
+    var c = through * kept + vec3<f32>(0.010, 0.095, 0.125) * light * (1.0 - kept) * (1.0 + 0.45 * coast.lift + 0.18 * swell.z);
 
     // What it mirrors: the land if a ray off it meets some, else the sky
     var r = reflect(direction, n);
@@ -140,25 +272,25 @@ fn sea(uv: vec2<f32>, direction: vec3<f32>, distance: f32, behind: f32) -> vec3<
 
     // The sun on it
     let h = normalize(g.sun.xyz - direction);
-    let a = 0.035 + 0.05 * smoothstep(200.0, 2500.0, distance);
+    // Waves too far off to see still spread it
+    let a = 0.05 + 0.05 * smoothstep(1.0, 12.0, pixel.y);
     let n_h = max(dot(n, h), 0.0);
     let spread = n_h * n_h * (a * a - 1.0) + 1.0;
     c += g.sun_light.rgb * sun * min(a * a / (PI * spread * spread), 60.0) * 0.022;
 
-    // Foam where it runs up the shore, and on the crests when it blows
-    let shallow = g.world.z - height_near(p.xy, 0);
-    let ragged = noise(vec3<f32>(p.xy / 26.0, g.camera.w * 0.05));
-    let swash = 0.5 + 0.5 * sin(g.camera.w * 0.9 + shallow * 1.7 + ragged * 9.0);
-    let inside = all(p.xy >= vec2<f32>(0.0)) && all(p.xy < g.world.xy);
-    var foam = (1.0 - smoothstep(0.1, 0.8 + 1.3 * swash, shallow)) * smoothstep(0.35, 0.6, ragged + 0.12);
-    foam = select(0.0, foam, inside);
-    // Two patterns that repeat at different lengths and lie at an angle to
-    // each other, so that no eye finds the repeat
-    let blown = p.xy - normalize(g.wind.xy + vec2<f32>(1e-3)) * g.camera.w * 2.2;
-    let crest = noise(vec3<f32>(blown / 71.0, 0.2)) * 0.5
-        + noise(vec3<f32>(blown.x * 0.8 - blown.y * 0.6, blown.x * 0.6 + blown.y * 0.8, 40.0) / 113.0) * 0.5;
-    let flecks = smoothstep(0.35, 0.65, noise(vec3<f32>(blown / 19.0, g.camera.w * 0.06)));
-    foam += smoothstep(0.66, 0.78, crest) * flecks * smoothstep(0.4, 1.0, g.wind.z) * 0.7 * (1.0 - smoothstep(500.0, 1800.0, distance));
+    // Foam on the shore, and on the crests when it blows. Two patterns that
+    // repeat at different lengths and lie at an angle to each other, so that no
+    // eye finds the repeat. They go where the wind has gone, like the clouds:
+    // its way now times the time would throw them about whenever it turns.
+    var foam = coast.foam;
+    let windy = smoothstep(0.45, 1.0, g.wind.z) * visible(8.0, pixel.y);
+    if windy > 0.0 {
+        let blown = p.xy - g.clouds.xy * 0.15;
+        let crest = noise(vec3<f32>(blown / 171.0, 0.2)) * 0.5
+            + noise(vec3<f32>(blown.x * 0.8 - blown.y * 0.6, blown.x * 0.6 + blown.y * 0.8, 40.0) / 263.0) * 0.5;
+        let flecks = smoothstep(0.40, 0.70, noise(vec3<f32>(blown / 64.0, g.camera.w * 0.008)));
+        foam += smoothstep(0.66, 0.80, crest) * flecks * windy * 0.4;
+    }
     return mix(c, vec3<f32>(0.86, 0.90, 0.92) * light, clamp(foam, 0.0, 1.0) * 0.62);
 }
 

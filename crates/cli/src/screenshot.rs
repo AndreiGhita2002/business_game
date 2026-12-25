@@ -49,6 +49,16 @@ pub struct Args {
     /// Seconds into the animation
     #[arg(long, default_value_t = 10.0)]
     time: f32,
+    /// Draw this many pictures one after another, numbered, with the wind
+    /// changing as it does in the game. For looking at how things move
+    #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..))]
+    frames: u32,
+    /// Seconds from each of those to the next
+    #[arg(long, default_value_t = 1.0 / 60.0)]
+    step: f32,
+    /// How the camera travels meanwhile, in voxels a second: x,y,z
+    #[arg(long, value_parser = triple, default_value = "0,0,0", allow_hyphen_values = true)]
+    travel: Vec3,
     /// Put a house and some cars in the middle
     #[arg(long)]
     props: bool,
@@ -111,12 +121,15 @@ pub fn run(args: &Args) -> Result<(), String> {
     if args.props {
         models.extend(props(&renderer.models, middle, ground));
     }
-    let wind = sim.wind(Fixed::int(middle.x as i64), Fixed::int(middle.y as i64));
-    let mut wind = Vec2::new(number(wind.x), number(wind.y));
-    if let Some(strength) = args.wind {
-        wind = wind.normalize_or(Vec2::X) * strength;
-    }
-    let frame = Frame {
+    // Seconds since the first picture. A tick lasts 50 ms
+    let wind_after = |seconds: f32| {
+        let tick = sim.tick() + (seconds * TICKS_PER_SECOND as f32) as u64;
+        let wind = sim::wind_at(sim.seed(), tick, Fixed::int(middle.x as i64), Fixed::int(middle.y as i64));
+        let wind = Vec2::new(number(wind.x), number(wind.y));
+        args.wind.map_or(wind, |strength| wind.normalize_or(Vec2::X) * strength)
+    };
+    let wind = wind_after(0.0);
+    let mut frame = Frame {
         camera,
         look: Look { sun_elevation: args.sun, sun_azimuth: args.sun_from, cloud_cover: args.clouds, ..Look::default() },
         time: args.time,
@@ -142,7 +155,23 @@ pub fn run(args: &Args) -> Result<(), String> {
         }
     }
     eprintln!("{:?}", renderer.stats);
-    crate::map::write_png(&args.out, size[0], size[1], &rgb)
+    if args.frames == 1 {
+        return crate::map::write_png(&args.out, size[0], size[1], &rgb);
+    }
+    let name = args.out.file_stem().unwrap_or_default().to_string_lossy();
+    let numbered = |i: u32| args.out.with_file_name(format!("{name}-{i:03}.png"));
+    crate::map::write_png(&numbered(0), size[0], size[1], &rgb)?;
+    for i in 1..args.frames {
+        let seconds = i as f32 * args.step;
+        frame.time = args.time + seconds;
+        frame.camera.position = camera.position + args.travel * seconds;
+        // Follows the wind the way the game does
+        frame.wind = frame.wind.lerp(wind_after(seconds), 1.0 - (-args.step * 2.0).exp());
+        frame.drift += frame.wind * args.step;
+        let rgb = capture(&gpu, size, |view| renderer.draw(&gpu, terrain, view, size, &frame));
+        crate::map::write_png(&numbered(i), size[0], size[1], &rgb)?;
+    }
+    Ok(())
 }
 
 fn props(models: &ModelStore, middle: Vec2, ground: impl Fn(Vec2) -> f32) -> Vec<(render::ModelId, Placed)> {

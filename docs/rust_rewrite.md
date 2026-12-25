@@ -203,7 +203,11 @@ material number.
 ### Water, clouds and wind
 
 - **Water:** waves driven by the wind, depth-based colour, foam at the shore, and
-  reflections of the sky and sun. Wave shape is visual only.
+  reflections of the sky and sun. Wave shape is visual only. The wind sets how
+  high the waves are and never which way they run: it turns all the time, and a
+  pattern turning with it sweeps past at hundreds of voxels a second far from the
+  corner of the world. Near land, waves follow the distance to the nearest shore,
+  which the shader looks up in the levels of the height texture.
 - **Clouds:** a full-screen pass at reduced resolution. They drift with the wind,
   and their shadows are sampled in the lighting pass.
 - **Wind:** `wind_at(seed, tick, position)` in the simulation returns a
